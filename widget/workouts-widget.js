@@ -75,7 +75,12 @@ async function loadData() {
     f: { v: row.fat_g || 0, goal: Number(t.f) || 95 },
     supps: { v: taken, goal: supps.length },
     suppList,
-    steps: row.steps == null ? null : row.steps,
+    steps: (() => {
+      const wk = log && log.walk;
+      const spm = Math.round(5280 / (((Number(prof.heightIn) || 71) * 0.415) / 12));
+      const extra = wk && wk.done && wk.offPhone && Number(wk.distance) > 0 ? Math.round(Number(wk.distance) * spm) : 0;
+      return row.steps == null && !extra ? null : (Number(row.steps) || 0) + extra;
+    })(),
     stepGoal: Number(prof.stepGoal) || 8000,
     sleep: row.sleep_hours == null ? null : row.sleep_hours,
   };
