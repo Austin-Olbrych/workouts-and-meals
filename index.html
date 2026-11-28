@@ -240,6 +240,22 @@ function migrate(s) {
     });
     changed = true;
   }
+  if (s.profile && !s.profile.fixV2) { // re-apply Nov 19 label updates that were skipped by the marker bug
+    s.profile = { ...s.profile, fixV2: true };
+    const shake = DEFAULT_MEALS.find((m) => m.id === 'm-shake'), col = DEFAULT_MEALS.find((m) => m.id === 'm-collagen');
+    s.meals = (s.meals || []).map((m) => {
+      if (m.id === 'm-shake' && (m.est || /\(\+ creatine\)/i.test(m.name))) return { ...m, name: shake.name, cal: shake.cal, p: shake.p, c: shake.c, f: shake.f, est: false };
+      if (m.id === 'm-collagen' && (m.est || /in pre-workout/i.test(m.name))) return { ...m, name: col.name, cal: col.cal, p: col.p, c: 0, f: 0, est: false };
+      return m;
+    });
+    const oldText = /Mixed into|In the post-workout|After the gym|Before leaving|^5 g|Raw Nutrition Pump|Raw Nutrition · 1 scoop/;
+    s.supplements = (s.supplements || []).map((x) => {
+      const d = DEFAULT_SUPPS.find((y) => y.id === x.id);
+      if (!d) return x;
+      return { ...x, dose: oldText.test(x.dose || '') ? d.dose : x.dose, when: oldText.test(x.when || '') ? d.when : x.when };
+    });
+    changed = true;
+  }
   if (s.profile && !s.profile.yogurtBowlV1) { // added Nov 28
     s.profile = { ...s.profile, yogurtBowlV1: true };
     if (!(s.meals || []).some((m) => m.id === 'm-yogurt-bowl')) s.meals = [...(s.meals || []), structuredClone(DEFAULT_MEALS.find((m) => m.id === 'm-yogurt-bowl'))];
@@ -313,15 +329,18 @@ const DEFAULT_SUPPS = [
 function defaultProfile() {
   return {
     name: 'Austin', heightIn: 71, startWeight: 175, age: 30, sex: 'male',
-    activity: 1.55, goal: 'lean-bulk', targetWeight: 200, goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, waterGoal: 100, workoutsPerWeek: 5, sleepGoal: 8, stepGoal: 8000,
+    activity: 1.55, goal: 'lean-bulk', targetWeight: 200, waterGoal: 100, workoutsPerWeek: 5, sleepGoal: 8, stepGoal: 8000,
     customTargets: true, custom: { ...MY_TARGETS },
   };
 }
 
+// Update markers. Only a brand-new setup starts with these; saved settings must earn them by running the update.
+const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true };
+
 function defaultState() {
   const prog = defaultProgram();
   return {
-    version: 1, profile: defaultProfile(), programs: [prog], activeProgramId: prog.id,
+    version: 1, profile: { ...defaultProfile(), ...APPLIED_UPDATES }, programs: [prog], activeProgramId: prog.id,
     workoutLogs: {}, weights: [], meals: DEFAULT_MEALS.map((m) => ({ ...m })), foodLog: {},
     water: {}, supplements: DEFAULT_SUPPS.map((s) => ({ ...s })), suppLog: {}, sleep: {}, steps: {},
     targetsV2: true, programVersion: PROGRAM_VERSION,
@@ -331,7 +350,7 @@ function defaultState() {
 // Fill in any fields a stored/remote copy is missing, and apply one-time migrations.
 function normalize(obj) {
   const d = defaultState();
-  const n = { ...d, ...obj, profile: { ...d.profile, ...(obj.profile || {}) } };
+  const n = { ...d, ...obj, profile: { ...defaultProfile(), ...(obj.profile || {}) } };
   if (!obj.targetsV2) { n.profile.customTargets = true; n.profile.custom = { ...MY_TARGETS }; n.targetsV2 = true; }
   n.programVersion = obj.programVersion;
   migrate(n);
