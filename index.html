@@ -240,6 +240,11 @@ function migrate(s) {
     });
     changed = true;
   }
+  if (s.profile && !s.profile.yogurtBowlV1) { // added Nov 28
+    s.profile = { ...s.profile, yogurtBowlV1: true };
+    if (!(s.meals || []).some((m) => m.id === 'm-yogurt-bowl')) s.meals = [...(s.meals || []), structuredClone(DEFAULT_MEALS.find((m) => m.id === 'm-yogurt-bowl'))];
+    changed = true;
+  }
   if (num(s.programVersion) >= PROGRAM_VERSION) return changed;
   const p = defaultProgram();
   const prev = (s.programs || []).find((x) => x.id === p.id);
@@ -262,6 +267,16 @@ const DEFAULT_MEALS = [
   { id: 'm-dateballs', name: 'PB date balls + fruit', tag: 'Pre-workout', cal: 300, p: 6, c: 50, f: 10, est: true },
   { id: 'm-shake', name: 'Protein shake (Raw whey · 1 scoop)', tag: 'Post-workout', cal: 140, p: 25, c: 4, f: 2.5 },
   { id: 'm-dinner', name: 'Protein, rice & veggies', tag: 'Dinner', cal: 750, p: 62, c: 77, f: 21, est: true },
+  { id: 'm-yogurt-bowl', name: 'Greek yogurt bowl', tag: 'Breakfast', cal: 953, p: 44, c: 104, f: 45,
+    recipe: { servings: 1, items: [
+      { custom: true, name: 'Greek yogurt, plain nonfat — 1 cup', cal: 145, p: 25, c: 9, f: 1 },
+      { custom: true, name: 'Blueberries — ½ cup', cal: 42, p: 0.5, c: 10.7, f: 0.2 },
+      { custom: true, name: 'Strawberries, sliced — ½ cup', cal: 27, p: 0.6, c: 6.4, f: 0.2 },
+      { custom: true, name: 'Granola — ½ cup', cal: 250, p: 6, c: 36, f: 9 },
+      { custom: true, name: 'Chia seeds — 2 Tbsp', cal: 97, p: 3.3, c: 8.4, f: 6.1 },
+      { custom: true, name: 'Peanut butter — 2 Tbsp', cal: 190, p: 7, c: 7, f: 16 },
+      { custom: true, name: 'Semisweet chocolate chips — ¼ cup', cal: 202, p: 1.8, c: 26.8, f: 12.6 },
+    ] } },
   { id: 'm-collagen', name: 'Collagen (1 scoop · 4 g)', tag: 'Pre-workout', cal: 14, p: 3.6, c: 0, f: 0 },
 ];
 
@@ -298,7 +313,7 @@ const DEFAULT_SUPPS = [
 function defaultProfile() {
   return {
     name: 'Austin', heightIn: 71, startWeight: 175, age: 30, sex: 'male',
-    activity: 1.55, goal: 'lean-bulk', targetWeight: 200, goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, waterGoal: 100, workoutsPerWeek: 5, sleepGoal: 8, stepGoal: 8000,
+    activity: 1.55, goal: 'lean-bulk', targetWeight: 200, goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, waterGoal: 100, workoutsPerWeek: 5, sleepGoal: 8, stepGoal: 8000,
     customTargets: true, custom: { ...MY_TARGETS },
   };
 }
