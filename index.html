@@ -2540,7 +2540,7 @@ function App() {
     <div className="relative min-h-screen">
       <Background />
       <div className="relative z-10">
-        <header className="sticky top-0 z-40 px-3 sm:px-6 pt-3">
+        <header className="relative md:sticky md:top-0 z-40 px-3 sm:px-6 pt-3">
           <nav className={`${glass} max-w-7xl mx-auto flex items-center gap-3 px-3 sm:px-4 py-2.5`}>
             <a href="#today" onClick={(e) => { e.preventDefault(); go('today'); }} className="flex items-center gap-2.5 shrink-0">
               <span className="grid place-items-center w-9 h-9 rounded-xl bg-gradient-to-br from-violet-500 to-purple-500 text-white shadow-[0_0_20px_-4px_rgba(167,139,250,.8)]"><Icon name="dumbbell" className="w-5 h-5" strokeWidth={2.2} /></span>
@@ -2592,6 +2592,7 @@ function describeSbError(err) {
 }
 
 function LivePill({ sync, onClick }) {
+  if (sync === 'live' || sync === 'saving' || sync === 'connecting') return null; // all good — nothing to show
   const cfg = {
     connecting: { text: 'Connecting…', dot: 'bg-violet-300 animate-pulse', cls: 'border-white/15 text-zinc-200' },
     live: { text: 'Live', dot: 'bg-violet-400 shadow-[0_0_8px_rgba(167,139,250,.95)]', cls: 'border-violet-300/30 text-violet-200 hover:bg-violet-400/10' },
