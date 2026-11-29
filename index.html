@@ -1574,7 +1574,7 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
   const [date, setDate] = useState(today);
   const [libEdit, setLibEdit] = useState(null);
   const [recipeIn, setRecipeIn] = useState(null);
-  const [kitchenOpen, setKitchenOpen] = useState(false);
+  const [kitchenOpen, setKitchenOpen] = useState(null); // null = closed, { name } = open
   const builderRef = useRef(null);
   const [custom, setCustom] = useState({ name: '', cal: '', p: '', c: '', f: '' });
   const [customOz, setCustomOz] = useState('');
@@ -1688,8 +1688,8 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
       </div>
 
       <div ref={builderRef} className="space-y-5">
-        <MealBuilder state={state} update={update} toast={toast} date={date} today={today} addFood={addFood} incoming={recipeIn} onLoaded={() => setRecipeIn(null)} openKitchen={() => setKitchenOpen(!kitchenOpen)} />
-        {kitchenOpen && <KitchenManager state={state} update={update} toast={toast} onClose={() => setKitchenOpen(false)} />}
+        <MealBuilder state={state} update={update} toast={toast} date={date} today={today} addFood={addFood} incoming={recipeIn} onLoaded={() => setRecipeIn(null)} openKitchen={(name) => setKitchenOpen({ name: typeof name === 'string' ? name : '' })} />
+        {kitchenOpen && <KitchenManager state={state} update={update} toast={toast} startName={kitchenOpen.name} onClose={() => setKitchenOpen(null)} />}
       </div>
 
       <Recommendations items={items.slice(0, 4)} R={R} targets={targets} onAdd={(x) => addFood(date, x)} />
@@ -1780,7 +1780,7 @@ function MealBuilder({ state, update, toast, date, today, addFood, incoming, onL
 
   return (
     <Card title={draft.editingId ? 'Edit meal' : 'Build a meal'} subtitle="Pick from your kitchen, set the amounts" icon="utensils"
-      action={<button className="text-xs text-zinc-400 hover:text-white shrink-0" onClick={openKitchen}>Manage kitchen</button>}>
+      action={<button className={btnGhost + ' !py-1.5 !px-2.5 text-xs shrink-0'} onClick={() => openKitchen('')}>Manage kitchen</button>}>
       <div className="grid sm:grid-cols-[minmax(0,1fr)_8rem_9rem] gap-3">
         <div><label className={labelCls}>Meal name</label><input className={inputCls} placeholder="Yogurt bowl, chicken & rice…" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
         <div><label className={labelCls}>Makes (servings)</label><Stepper label="servings" value={draft.servings} step={1} min={1} onChange={(v) => setDraft({ ...draft, servings: v === '' ? '' : Math.max(1, v) })} /></div>
@@ -1789,12 +1789,12 @@ function MealBuilder({ state, update, toast, date, today, addFood, incoming, onL
 
       <div className="mt-4">
         <label className={labelCls}>Tap ingredients to add</label>
-        {pantry.length > 10 && <input className={inputCls + ' mb-2'} placeholder="Filter your kitchen…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        <input className={inputCls + ' mb-2'} placeholder="Find an ingredient…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
           {shown.map((x) => (
             <button key={x.id} type="button" onClick={() => addRow(x)} className="rounded-full border border-white/15 bg-white/5 hover:bg-violet-400/15 hover:border-violet-300/40 px-2.5 py-1 text-xs text-zinc-200 transition">+ {x.name}</button>
           ))}
-          {!shown.length && <span className="text-xs text-zinc-400">Nothing matches. Add it under Manage kitchen.</span>}
+          {!shown.length && <button type="button" className={btnGhost + ' !py-1.5 text-xs'} onClick={() => { openKitchen(filter.trim()); setFilter(''); }}><Icon name="plus" className="w-3.5 h-3.5" />Add “{filter.trim()}” to your kitchen</button>}
         </div>
       </div>
 
@@ -1841,43 +1841,70 @@ function MealBuilder({ state, update, toast, date, today, addFood, incoming, onL
   );
 }
 
-function KitchenManager({ state, update, toast, onClose }) {
-  const [edit, setEdit] = useState(null);
+function KitchenManager({ state, update, toast, onClose, startName }) {
+  const blank = (name = '') => ({ name, unit: '', cal: '', p: '', c: '', f: '' });
+  const [edit, setEdit] = useState(startName ? blank(startName) : null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
   const pantry = state.pantry || [];
+  useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, [onClose]);
   const saveItem = (e) => {
     e.preventDefault();
-    if (!edit.name.trim() || !edit.unit.trim()) return;
-    const item = { ...edit, name: edit.name.trim(), unit: edit.unit.trim(), cal: num(edit.cal), p: num(edit.p), c: num(edit.c), f: num(edit.f), note: edit.id ? edit.note : 'Added by you' };
-    if (edit.id && item.note === 'USDA') item.note = 'Edited';
-    update((s) => { s.pantry = s.pantry || []; if (item.id) { const i = s.pantry.findIndex((x) => x.id === item.id); s.pantry[i] = item; } else s.pantry.push({ ...item, id: 'k-' + uid() }); });
-    toast(`${item.name} saved to your kitchen`, 'info'); setEdit(null);
+    if (!edit.name.trim()) { setErr('Enter the ingredient name.'); return; }
+    if (edit.cal === '' && edit.p === '' && edit.c === '' && edit.f === '') { setErr('Enter at least the calories.'); return; }
+    const unit = edit.unit.trim() || 'serving';
+    const item = { ...edit, name: edit.name.trim(), unit, cal: num(edit.cal), p: num(edit.p), c: num(edit.c), f: num(edit.f), note: edit.id ? (edit.note === 'USDA' ? 'Edited' : edit.note) : 'Added by you' };
+    update((s) => {
+      s.pantry = s.pantry || [];
+      if (item.id) { const i = s.pantry.findIndex((x) => x.id === item.id); if (i >= 0) s.pantry[i] = item; else s.pantry.push(item); }
+      else s.pantry.push({ ...item, id: 'k-' + uid() });
+    });
+    toast(`${item.name} saved to your kitchen`, 'good'); setEdit(null); setErr('');
   };
+  const shown = pantry.filter((x) => !q.trim() || x.name.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <Card title="Your kitchen" subtitle={`${pantry.length} ingredients · nutrition per 1 unit`} icon="utensils"
-      action={<div className="flex gap-2 shrink-0"><button className={btnGhost + ' !py-1.5 text-xs'} onClick={() => setEdit({ name: '', unit: '', cal: '', p: '', c: '', f: '' })}><Icon name="plus" className="w-3.5 h-3.5" />Add</button><button className={btnGhost + ' !py-1.5 text-xs'} onClick={onClose}>Done</button></div>}>
-      {edit && (
-        <form onSubmit={saveItem} className="mb-4 rounded-xl border border-violet-300/30 bg-violet-400/[0.04] p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
-          <div className="col-span-2"><label className={labelCls}>Ingredient</label><input autoFocus className={inputCls} placeholder="Shredded mozzarella" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></div>
-          <div className="col-span-2 sm:col-span-1"><label className={labelCls}>Per 1…</label><input className={inputCls} placeholder="cup, oz, slice" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /></div>
-          {[['cal', 'kcal'], ['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([kk, l]) => (
-            <div key={kk} className={kk === 'cal' ? '' : ''}><label className={labelCls}>{l}</label><input type="number" inputMode="decimal" step="any" className={inputCls} value={edit[kk]} onChange={(e) => setEdit({ ...edit, [kk]: e.target.value })} /></div>
-          ))}
-          <div className="col-span-2 sm:col-span-6 flex gap-2 justify-end"><button type="button" className={btnGhost} onClick={() => setEdit(null)}>Cancel</button><button type="submit" className={btnPrimary}>Save</button></div>
-        </form>
-      )}
-      <ul className="divide-y divide-white/5">
-        {pantry.map((x) => (
-          <li key={x.id} className="py-2 flex items-center gap-2">
-            <div className="min-w-0 flex-1">
-              <div className="text-sm text-white truncate">{x.name} <span className="text-zinc-400 text-xs">· per {x.unit}</span></div>
-              <div className="text-[11px] text-zinc-400 tabular-nums truncate">{fmtInt(x.cal)} kcal · P {x.p} · C {x.c} · F {x.f}{x.note && x.note !== 'USDA' ? ` · ${x.note}` : ''}</div>
-            </div>
-            <button className={btnIcon + ' !w-7 !h-7 shrink-0'} aria-label={`Edit ${x.name}`} onClick={() => setEdit({ ...x })}><Icon name="edit" className="w-3.5 h-3.5" /></button>
-            <ConfirmButton className={btnIcon + ' !w-7 !h-7 shrink-0'} confirmText="✕" onConfirm={() => update((s) => { s.pantry = (s.pantry || []).filter((y) => y.id !== x.id); })}><Icon name="trash" className="w-3.5 h-3.5" /></ConfirmButton>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm overflow-y-auto overscroll-contain" onClick={onClose}>
+      <div className="max-w-2xl mx-auto p-3 sm:p-6 pt-[max(0.75rem,env(safe-area-inset-top))] pb-24" onClick={(e) => e.stopPropagation()}>
+        <section className={`${glass} !bg-zinc-900/95 p-4 sm:p-5`} role="dialog" aria-modal="true" aria-label="Your kitchen">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0"><h2 className="text-lg font-semibold">Your kitchen</h2><p className="text-xs text-zinc-400">{pantry.length} ingredients · nutrition per 1 unit</p></div>
+            <button className={btnIcon} aria-label="Close" onClick={onClose}><Icon name="x" className="w-4 h-4" /></button>
+          </div>
+
+          {edit ? (
+            <form onSubmit={saveItem} className="mt-4 rounded-xl border border-violet-300/30 bg-violet-400/[0.05] p-3 space-y-3">
+              <div className="text-sm font-semibold">{edit.id ? 'Edit ingredient' : 'New ingredient'}</div>
+              <div><label className={labelCls}>Ingredient</label><input autoFocus className={inputCls} placeholder="Shredded mozzarella" value={edit.name} onChange={(e) => { setEdit({ ...edit, name: e.target.value }); setErr(''); }} /></div>
+              <div><label className={labelCls}>Nutrition is per 1…</label><input className={inputCls} placeholder="cup, oz, slice, Tbsp (blank = serving)" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /></div>
+              <div className="grid grid-cols-2 gap-2">
+                {[['cal', 'Calories'], ['p', 'Protein (g)'], ['c', 'Carbs (g)'], ['f', 'Fat (g)']].map(([kk, l]) => (
+                  <div key={kk}><label className={labelCls}>{l}</label><input type="number" inputMode="decimal" step="any" className={inputCls} value={edit[kk]} onChange={(e) => { setEdit({ ...edit, [kk]: e.target.value }); setErr(''); }} /></div>
+                ))}
+              </div>
+              {err && <p className="text-xs text-amber-200">{err}</p>}
+              <div className="grid grid-cols-2 gap-2"><button type="button" className={btnGhost} onClick={() => { setEdit(null); setErr(''); }}>Cancel</button><button type="submit" className={btnPrimary}>Save</button></div>
+            </form>
+          ) : (
+            <button className={btnPrimary + ' w-full mt-4'} onClick={() => setEdit(blank())}><Icon name="plus" className="w-4 h-4" />Add an ingredient</button>
+          )}
+
+          <input className={inputCls + ' mt-4'} placeholder="Find in your kitchen…" value={q} onChange={(e) => setQ(e.target.value)} />
+          <ul className="mt-2 divide-y divide-white/5">
+            {shown.map((x) => (
+              <li key={x.id} className="py-2 flex items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm text-white truncate">{x.name} <span className="text-zinc-400 text-xs">· per {x.unit}</span></div>
+                  <div className="text-[11px] text-zinc-400 tabular-nums truncate">{fmtInt(x.cal)} kcal · P {x.p} · C {x.c} · F {x.f}{x.note && x.note !== 'USDA' ? ` · ${x.note}` : ''}</div>
+                </div>
+                <button className={btnIcon + ' shrink-0'} aria-label={`Edit ${x.name}`} onClick={() => { setEdit({ ...x, cal: String(x.cal), p: String(x.p), c: String(x.c), f: String(x.f) }); setErr(''); try { window.scrollTo({ top: 0 }); } catch (e) {} }}><Icon name="edit" className="w-4 h-4" /></button>
+                <ConfirmButton className={btnIcon + ' shrink-0'} confirmText="✕" onConfirm={() => update((s) => { s.pantry = (s.pantry || []).filter((y) => y.id !== x.id); })}><Icon name="trash" className="w-4 h-4" /></ConfirmButton>
+              </li>
+            ))}
+          </ul>
+          <button className={btnGhost + ' w-full mt-4'} onClick={onClose}>Done</button>
+        </section>
+      </div>
+    </div>
   );
 }
 
