@@ -1161,7 +1161,7 @@ function WorkoutsView({ state, update, toast, today }) {
         </div>
 
         <div className="space-y-5">
-          <VolumePanel prog={prog} />
+          <VolumePanel prog={prog} state={state} today={today} />
           <PrinciplesCard />
         </div>
       </div>
@@ -1395,30 +1395,75 @@ function DayEditor({ prog, dk, update }) {
   );
 }
 
-function VolumePanel({ prog }) {
-  const counts = {};
-  DAY_KEYS.forEach((k) => prog.days[k].type !== 'rest' && prog.days[k].exercises.forEach((e) => { counts[e.muscle] = (counts[e.muscle] || 0) + num(e.sets); }));
-  const rows = Object.entries(counts).sort((a, b) => (PRIORITY.includes(b[0]) - PRIORITY.includes(a[0])) || b[1] - a[1]);
+// This training week (Sat–Fri): sets already done (incl. extras, minus skipped) + sets still planned.
+function weekVolume(state, prog, today) {
+  const start = addDays(today, -((fromKey(today).getDay() + 1) % 7)); // most recent Saturday
+  const done = {}, planned = {};
+  const bump = (o, m, n) => { if (n > 0) o[m] = (o[m] || 0) + n; };
+  for (let i = 0; i < 7; i++) {
+    const d = addDays(start, i);
+    const log = state.workoutLogs[d];
+    if (log && (log.exercises || []).length) {
+      (log.exercises || []).forEach((e) => {
+        if (e.skipped) return;
+        const n = e.sets.filter((x) => x.done).length;
+        bump(done, e.muscle || 'Other', n);
+        if (d >= today) bump(planned, e.muscle || 'Other', e.sets.length - n); // today: unfinished sets still count as planned
+      });
+    } else if (d >= today) {
+      const day = prog.days[dayKeyOf(d)];
+      if (day && day.type !== 'rest') day.exercises.forEach((e) => bump(planned, e.muscle, num(e.sets)));
+    }
+  }
+  return { start, done, planned };
+}
+
+function VolumePanel({ prog, state, today }) {
+  const [view, setView] = useState('week');
   const max = 24;
+  let rows, subtitle;
+  if (view === 'plan') {
+    const counts = {};
+    DAY_KEYS.forEach((k) => prog.days[k].type !== 'rest' && prog.days[k].exercises.forEach((e) => { counts[e.muscle] = (counts[e.muscle] || 0) + num(e.sets); }));
+    rows = Object.entries(counts).map(([m, n]) => ({ m, done: n, plan: 0 }));
+    subtitle = 'Your program as written · band = 10–20 hard sets';
+  } else {
+    const { start, done, planned } = weekVolume(state, prog, today);
+    const muscles = new Set([...Object.keys(done), ...Object.keys(planned)]);
+    rows = [...muscles].map((m) => ({ m, done: done[m] || 0, plan: planned[m] || 0 }));
+    subtitle = `${fmtShort(start)}–${fmtShort(addDays(start, 6))} · solid = done, faded = still planned`;
+  }
+  rows.sort((a, b) => (PRIORITY.includes(b.m) - PRIORITY.includes(a.m)) || (b.done + b.plan) - (a.done + a.plan));
   return (
-    <Card title="Weekly sets per muscle" subtitle="Shaded band = 10–20 hard sets, the growth range" icon="target">
+    <Card title="Weekly sets per muscle" subtitle={subtitle} icon="target"
+      action={<Segmented value={view} onChange={setView} options={[{ value: 'week', label: 'This week' }, { value: 'plan', label: 'Plan' }]} />}>
       <div className="space-y-2.5">
-        {rows.map(([m, n]) => {
+        {rows.map(({ m, done, plan }) => {
           const pri = PRIORITY.includes(m);
-          const inBand = n >= 10 && n <= 20;
+          const total = done + plan;
+          const inBand = total >= 10 && total <= 20;
+          const low = view === 'week' && total < 10;
           return (
-            <div key={m} className="grid grid-cols-[5.5rem_1fr_2rem] items-center gap-2">
-              <span className={`text-xs ${pri ? 'text-white font-medium' : 'text-zinc-300'}`}>{m}</span>
+            <div key={m} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-2">
+              <span className={`text-xs truncate ${pri ? 'text-white font-medium' : 'text-zinc-300'}`}>{m}</span>
               <div className="relative h-2.5 rounded-full bg-white/[0.06] overflow-hidden">
                 <div className="absolute inset-y-0 bg-white/[0.08]" style={{ left: `${(10 / max) * 100}%`, width: `${(10 / max) * 100}%` }} />
-                <div className={`absolute inset-y-0 left-0 rounded-full ${pri ? (inBand ? 'bg-violet-400 shadow-[0_0_10px_rgba(167,139,250,.7)]' : 'bg-violet-400/60') : 'bg-zinc-400/60'}`} style={{ width: `${Math.min(100, (n / max) * 100)}%` }} />
+                {plan > 0 && <div className="absolute inset-y-0 left-0 rounded-full bg-violet-400/25" style={{ width: `${Math.min(100, (total / max) * 100)}%` }} />}
+                <div className={`absolute inset-y-0 left-0 rounded-full ${pri ? (inBand && !plan ? 'bg-violet-400 shadow-[0_0_10px_rgba(167,139,250,.7)]' : 'bg-violet-400') : 'bg-zinc-400/70'}`} style={{ width: `${Math.min(100, (done / max) * 100)}%` }} />
               </div>
-              <span className={`text-xs tabular-nums text-right ${pri && inBand ? 'text-violet-300' : 'text-zinc-300'}`}>{n}</span>
+              <span className={`text-xs tabular-nums text-right ${low ? 'text-amber-300' : pri && inBand ? 'text-violet-300' : 'text-zinc-300'}`}>
+                {view === 'week' && plan > 0 ? <>{done}<span className="text-zinc-500">+{plan}</span></> : done}
+              </span>
             </div>
           );
         })}
+        {!rows.length && <p className="text-xs text-zinc-400">Nothing logged or planned yet this week.</p>}
       </div>
-      <p className="text-[11px] text-zinc-400 mt-3">Priority muscles in bright violet. Others sit lower on purpose so recovery goes to legs and chest.</p>
+      <p className="text-[11px] text-zinc-400 mt-3">
+        {view === 'week'
+          ? 'Includes extra exercises you add in a session; skipped ones and missed days drop out. Amber = on track to finish under 10 sets.'
+          : 'Priority muscles in bright violet. Others sit lower on purpose so recovery goes to legs and chest.'}
+      </p>
     </Card>
   );
 }
