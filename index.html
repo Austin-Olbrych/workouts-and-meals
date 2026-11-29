@@ -284,6 +284,7 @@ function migrate(s) {
     });
     changed = true;
   }
+  if (!Array.isArray(s.pantry)) { s.pantry = DEFAULT_PANTRY.map((x) => ({ ...x })); changed = true; }
   if (s.profile && !s.profile.yogurtBowlV1) { // added Nov 28
     s.profile = { ...s.profile, yogurtBowlV1: true };
     if (!(s.meals || []).some((m) => m.id === 'm-yogurt-bowl')) s.meals = [...(s.meals || []), structuredClone(DEFAULT_MEALS.find((m) => m.id === 'm-yogurt-bowl'))];
@@ -322,6 +323,40 @@ const DEFAULT_MEALS = [
       { custom: true, name: 'Semisweet chocolate chips — ¼ cup', cal: 202, p: 1.8, c: 26.8, f: 12.6 },
     ] } },
   { id: 'm-collagen', name: 'Collagen (1 scoop · 4 g)', tag: 'Pre-workout', cal: 14, p: 3.6, c: 0, f: 0 },
+];
+
+// Kitchen: ingredients Austin cooks with, nutrition per 1 unit (USDA standard values unless noted; editable in the app).
+const kit = (id, name, unit, cal, p, c, f, note = 'USDA') => ({ id: 'k-' + id, name, unit, cal, p, c, f, note });
+const DEFAULT_PANTRY = [
+  kit('greek', 'Greek yogurt, plain nonfat', 'cup', 145, 25, 8.8, 1),
+  kit('milk', 'Milk, 2%', 'cup', 122, 8.1, 11.7, 4.8),
+  kit('egg', 'Egg', 'large egg', 72, 6.3, 0.4, 4.8),
+  kit('cheddar', 'Cheddar cheese', 'slice (1 oz)', 114, 6.4, 0.4, 9.3),
+  kit('butter', 'Butter', 'Tbsp', 102, 0.1, 0, 11.5),
+  kit('whey', 'Protein powder (Raw whey isolate)', 'scoop', 140, 25, 4, 2.5, 'Label'),
+  kit('chicken', 'Chicken breast, cooked', 'oz', 47, 8.8, 0, 1),
+  kit('turkey', 'Ground turkey 93/7, raw', 'oz', 42, 5.2, 0, 2.3),
+  kit('sausage', 'Pork sausage link, cooked', 'link', 81, 4.6, 0.4, 6.8),
+  kit('oats', 'Rolled oats, dry', 'cup', 307, 10.7, 54.8, 5.3),
+  kit('rice', 'White rice, cooked', 'cup', 205, 4.3, 44.5, 0.4),
+  kit('pasta', 'Protein pasta, dry (Barilla Protein+)', 'oz', 95, 5, 19, 0.8, 'Label (typical)'),
+  kit('sauce', 'Marinara sauce', 'cup', 132, 3.8, 21, 4),
+  kit('hashbrown', 'Hash brown patty, cooked', 'patty', 140, 1.5, 15, 8, 'Label (typical)'),
+  kit('bread', 'Bread, white', 'slice', 67, 2.2, 12.7, 0.8),
+  kit('wheatbread', 'Bread, whole wheat', 'slice', 81, 4, 13.8, 1.1),
+  kit('veg', 'Mixed vegetables, cooked', 'cup', 118, 5.2, 23.8, 0.3),
+  kit('oil', 'Olive oil', 'Tbsp', 119, 0, 0, 13.5),
+  kit('granola', 'Granola (store-bought)', 'cup', 500, 12, 72, 18, 'Typical — check your label'),
+  kit('chia', 'Chia seeds', 'Tbsp', 49, 1.7, 4.2, 3.1),
+  kit('pb', 'Peanut butter', 'Tbsp', 95, 3.5, 3.5, 8),
+  kit('chips', 'Chocolate chips, semisweet', 'Tbsp', 50, 0.4, 6.7, 3.1),
+  kit('honey', 'Honey', 'Tbsp', 64, 0.1, 17.3, 0),
+  kit('blueberries', 'Blueberries', 'cup', 84, 1.1, 21.4, 0.5),
+  kit('strawberries', 'Strawberries, sliced', 'cup', 53, 1.1, 12.7, 0.5),
+  kit('banana', 'Banana', 'medium', 105, 1.3, 27, 0.4),
+  kit('dates', 'Medjool date, pitted', 'date', 66, 0.4, 18, 0),
+  kit('edamame', 'Edamame, shelled', 'cup', 188, 18.4, 13.8, 8.1),
+  kit('popcorn', 'Popcorn, air-popped', 'cup', 31, 1, 6.2, 0.4),
 ];
 
 const FOOD_DB = [
@@ -370,7 +405,7 @@ function defaultState() {
   return {
     version: 1, profile: { ...defaultProfile(), ...APPLIED_UPDATES }, programs: [prog], activeProgramId: prog.id,
     workoutLogs: {}, weights: [], meals: DEFAULT_MEALS.map((m) => ({ ...m })), foodLog: {},
-    water: {}, supplements: DEFAULT_SUPPS.map((s) => ({ ...s })), suppLog: {}, sleep: {}, steps: {},
+    water: {}, supplements: DEFAULT_SUPPS.map((s) => ({ ...s })), suppLog: {}, sleep: {}, steps: {}, pantry: DEFAULT_PANTRY.map((x) => ({ ...x })),
     targetsV2: true, programVersion: PROGRAM_VERSION,
   };
 }
@@ -393,7 +428,7 @@ const entryFrom = (m, extra = {}) => ({ id: uid(), mealId: m.id, name: m.name, c
    profile) and daily_logs (one row per day). Only changed rows are
    written, and realtime updates keep every open device current.
    ========================================================= */
-const SETTINGS_KEYS = ['profile', 'programs', 'activeProgramId', 'meals', 'supplements', 'programVersion'];
+const SETTINGS_KEYS = ['profile', 'programs', 'activeProgramId', 'meals', 'supplements', 'programVersion', 'pantry'];
 function stable(v) {
   if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
   if (Array.isArray(v)) return '[' + v.map(stable).join(',') + ']';
@@ -452,6 +487,7 @@ function stateFromRows(setRow, rows) {
     SETTINGS_KEYS.forEach((k) => { if (d[k] !== undefined && d[k] !== null) s[k] = d[k]; });
     if (!Array.isArray(s.programs) || !s.programs.length) { const p = defaultProgram(); s.programs = [p]; s.activeProgramId = p.id; }
     s.programVersion = d.programVersion || 1;
+    if (!Array.isArray(d.pantry)) s.pantry = undefined; // not saved yet — the update below fills it and saves it
     s.profile = { ...defaultProfile(), ...(d.profile || {}) };
   }
   (rows || []).forEach((r) => applyDay(s, String(r.day).slice(0, 10), dayFromRow(r)));
@@ -1537,6 +1573,9 @@ function Recommendations({ items, R, targets, onAdd, compact }) {
 function NutritionView({ state, update, toast, today, targets, toggleSupp, addWater, addFood }) {
   const [date, setDate] = useState(today);
   const [libEdit, setLibEdit] = useState(null);
+  const [recipeIn, setRecipeIn] = useState(null);
+  const [kitchenOpen, setKitchenOpen] = useState(false);
+  const builderRef = useRef(null);
   const [custom, setCustom] = useState({ name: '', cal: '', p: '', c: '', f: '' });
   const [customOz, setCustomOz] = useState('');
   const [filter, setFilter] = useState('All');
@@ -1648,6 +1687,11 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
         </Card>
       </div>
 
+      <div ref={builderRef} className="space-y-5">
+        <MealBuilder state={state} update={update} toast={toast} date={date} today={today} addFood={addFood} incoming={recipeIn} onLoaded={() => setRecipeIn(null)} openKitchen={() => setKitchenOpen(!kitchenOpen)} />
+        {kitchenOpen && <KitchenManager state={state} update={update} toast={toast} onClose={() => setKitchenOpen(false)} />}
+      </div>
+
       <Recommendations items={items.slice(0, 4)} R={R} targets={targets} onAdd={(x) => addFood(date, x)} />
 
       <Card title="My meals" subtitle="Your regular meals — one tap logs the full macros" icon="utensils"
@@ -1662,6 +1706,7 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0"><div className="text-sm font-semibold text-white">{m.name}</div><div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-1.5">{m.tag}{m.est && <Chip tone="amber">Estimate — tap ✎ to set</Chip>}</div></div>
                 <div className="flex gap-1 shrink-0">
+                  {m.recipe && <button className={btnIcon + ' !w-7 !h-7'} aria-label="Edit ingredients" title="Edit ingredients" onClick={() => { setRecipeIn(m); try { builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }}><Icon name="utensils" className="w-3.5 h-3.5" /></button>}
                   <button className={btnIcon + ' !w-7 !h-7'} aria-label="Edit meal" onClick={() => setLibEdit({ ...m })}><Icon name="edit" className="w-3.5 h-3.5" /></button>
                   <ConfirmButton className={btnIcon + ' !w-7 !h-7'} confirmText="✕" onConfirm={() => update((s) => { s.meals = s.meals.filter((x) => x.id !== m.id); })}><Icon name="trash" className="w-3.5 h-3.5" /></ConfirmButton>
                 </div>
@@ -1679,6 +1724,160 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
 
       <NutritionWeekChart state={state} targets={targets} today={today} />
     </div>
+  );
+}
+
+/* =========================================================
+   Kitchen + meal builder
+   ========================================================= */
+const r1 = (n) => Math.round(n * 10) / 10;
+// A recipe row is { name, unit, amount, per: {cal,p,c,f} per 1 unit }. Older saved recipes are converted on load.
+function rowFromSaved(it) {
+  if (it.per) return { ...it, key: uid() };
+  if (it.custom) return { key: uid(), name: it.name || 'Ingredient', unit: 'as entered', amount: 1, per: { cal: num(it.cal), p: num(it.p), c: num(it.c), f: num(it.f) } };
+  const u = (it.units || []).find((x) => x.label === it.unit) || { g: 1 };
+  const k = (num(it.amount) * u.g) / 100, m = it.per100 || {};
+  return { key: uid(), name: it.name || 'Ingredient', unit: `${it.amount} ${it.unit}`, amount: 1, per: { cal: num(m.cal) * k, p: num(m.p) * k, c: num(m.c) * k, f: num(m.f) * k } };
+}
+const rowMacros = (r) => ({ cal: r.per.cal * num(r.amount), p: r.per.p * num(r.amount), c: r.per.c * num(r.amount), f: r.per.f * num(r.amount) });
+const blankDraft = () => ({ name: '', servings: 1, tag: 'Lunch', rows: [], editingId: null });
+
+function MealBuilder({ state, update, toast, date, today, addFood, incoming, onLoaded, openKitchen }) {
+  const [draft, setDraft] = useState(() => {
+    try { const d = JSON.parse(localStorage.getItem('wm-meal-draft')); if (d && Array.isArray(d.rows)) return d; } catch (e) {}
+    return blankDraft();
+  });
+  const [filter, setFilter] = useState('');
+  useEffect(() => { try { localStorage.setItem('wm-meal-draft', JSON.stringify(draft)); } catch (e) {} }, [draft]);
+  useEffect(() => {
+    if (!incoming) return;
+    setDraft({ name: incoming.name, servings: incoming.recipe.servings || 1, tag: incoming.tag || 'Lunch', editingId: incoming.id, rows: (incoming.recipe.items || []).map(rowFromSaved) });
+    onLoaded();
+  }, [incoming]);
+
+  const pantry = state.pantry || [];
+  const shown = pantry.filter((x) => !filter.trim() || x.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const addRow = (x) => setDraft((d) => ({ ...d, rows: [...d.rows, { key: uid(), pantryId: x.id, name: x.name, unit: x.unit, amount: 1, per: { cal: x.cal, p: x.p, c: x.c, f: x.f } }] }));
+  const setRow = (key, patch) => setDraft((d) => ({ ...d, rows: d.rows.map((r) => (r.key === key ? { ...r, ...patch } : r)) }));
+  const delRow = (key) => setDraft((d) => ({ ...d, rows: d.rows.filter((r) => r.key !== key) }));
+
+  const total = draft.rows.reduce((a, r) => { const m = rowMacros(r); return { cal: a.cal + m.cal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }; }, { cal: 0, p: 0, c: 0, f: 0 });
+  const sv = Math.max(1, num(draft.servings) || 1);
+  const per = { cal: Math.round(total.cal / sv), p: r1(total.p / sv), c: r1(total.c / sv), f: r1(total.f / sv) };
+
+  const save = () => {
+    if (!draft.name.trim() || !draft.rows.length) { toast('Give it a name and at least one ingredient', 'warn'); return; }
+    const meal = { id: draft.editingId || 'm-' + uid(), name: draft.name.trim(), tag: draft.tag, ...per, est: false,
+      recipe: { servings: sv, items: draft.rows.map(({ key: _k, ...r }) => r) } };
+    update((s) => { const i = s.meals.findIndex((m) => m.id === meal.id); if (i >= 0) s.meals[i] = meal; else s.meals.push(meal); });
+    toast(`${draft.editingId ? 'Updated' : 'Saved'} “${meal.name}” · ${per.cal} kcal, ${per.p} g protein${sv > 1 ? ' per serving' : ''}`, 'good');
+    setDraft(blankDraft());
+  };
+  const logNow = () => {
+    if (!draft.rows.length) { toast('Add at least one ingredient', 'warn'); return; }
+    addFood(date, { id: draft.editingId || 'r-' + uid(), name: draft.name.trim() || 'Home-made meal', ...per });
+  };
+
+  return (
+    <Card title={draft.editingId ? 'Edit meal' : 'Build a meal'} subtitle="Pick from your kitchen, set the amounts" icon="utensils"
+      action={<button className="text-xs text-zinc-400 hover:text-white shrink-0" onClick={openKitchen}>Manage kitchen</button>}>
+      <div className="grid sm:grid-cols-[minmax(0,1fr)_8rem_9rem] gap-3">
+        <div><label className={labelCls}>Meal name</label><input className={inputCls} placeholder="Yogurt bowl, chicken & rice…" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
+        <div><label className={labelCls}>Makes (servings)</label><Stepper label="servings" value={draft.servings} step={1} min={1} onChange={(v) => setDraft({ ...draft, servings: v === '' ? '' : Math.max(1, v) })} /></div>
+        <div><label className={labelCls}>When</label><select className={inputCls} value={draft.tag} onChange={(e) => setDraft({ ...draft, tag: e.target.value })}>{['Breakfast', 'Meal 2', 'Lunch', 'Pre-workout', 'Post-workout', 'Dinner', 'Snack'].map((t) => <option key={t}>{t}</option>)}</select></div>
+      </div>
+
+      <div className="mt-4">
+        <label className={labelCls}>Tap ingredients to add</label>
+        {pantry.length > 10 && <input className={inputCls + ' mb-2'} placeholder="Filter your kitchen…" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+        <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+          {shown.map((x) => (
+            <button key={x.id} type="button" onClick={() => addRow(x)} className="rounded-full border border-white/15 bg-white/5 hover:bg-violet-400/15 hover:border-violet-300/40 px-2.5 py-1 text-xs text-zinc-200 transition">+ {x.name}</button>
+          ))}
+          {!shown.length && <span className="text-xs text-zinc-400">Nothing matches. Add it under Manage kitchen.</span>}
+        </div>
+      </div>
+
+      {draft.rows.length > 0 && (
+        <ul className="mt-4 divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03]">
+          {draft.rows.map((r) => {
+            const m = rowMacros(r);
+            return (
+              <li key={r.key} className="p-3">
+                <div className="flex items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium text-white truncate">{r.name}</div>
+                    <div className="text-[11px] text-zinc-400 tabular-nums truncate">{Math.round(m.cal)} kcal · P {r1(m.p)} · C {r1(m.c)} · F {r1(m.f)}</div>
+                  </div>
+                  <button className={btnIcon + ' !w-8 !h-8 shrink-0'} aria-label="Remove ingredient" onClick={() => delRow(r.key)}><Icon name="trash" className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="mt-2 grid grid-cols-[9rem_minmax(0,1fr)] gap-2 items-center">
+                  <Stepper label={`${r.name} amount`} value={r.amount} step={r.unit === 'oz' ? 1 : 0.25} onChange={(v) => setRow(r.key, { amount: v })} />
+                  <span className="text-xs text-zinc-300 truncate">× {r.unit}</span>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {draft.rows.length > 0 && (
+        <div className="mt-4 rounded-xl border border-violet-300/25 bg-violet-400/[0.05] p-3">
+          <div className="grid grid-cols-4 gap-2 text-center">
+            {[['kcal', per.cal, 'text-white'], ['Protein', per.p + 'g', 'text-violet-300'], ['Carbs', per.c + 'g', 'text-purple-300'], ['Fat', per.f + 'g', 'text-indigo-300']].map(([l, v, c]) => (
+              <div key={l}><div className={`text-base font-bold tabular-nums ${c}`}>{typeof v === 'number' ? fmtInt(v) : v}</div><div className="text-[10px] text-zinc-400">{l}</div></div>
+            ))}
+          </div>
+          <div className="text-[11px] text-zinc-400 text-center mt-2">{sv > 1 ? `Per serving · whole recipe ${fmtInt(total.cal)} kcal, ${r1(total.p)} g protein` : 'Whole meal'}</div>
+        </div>
+      )}
+
+      <div className="mt-4 grid grid-cols-2 gap-2">
+        <button className={btnPrimary} onClick={save}><Icon name="check" className="w-4 h-4" />{draft.editingId ? 'Update meal' : 'Save as meal'}</button>
+        <button className={btnGhost} onClick={logNow}><Icon name="plus" className="w-4 h-4" />Log 1 serving {date === today ? 'today' : fmtShort(date)}</button>
+      </div>
+      {(draft.rows.length > 0 || draft.name) && <ConfirmButton className="mt-2 w-full text-xs text-zinc-500 hover:text-zinc-300 py-1" confirmText="Tap again to clear" onConfirm={() => setDraft(blankDraft())}>Clear and start over</ConfirmButton>}
+    </Card>
+  );
+}
+
+function KitchenManager({ state, update, toast, onClose }) {
+  const [edit, setEdit] = useState(null);
+  const pantry = state.pantry || [];
+  const saveItem = (e) => {
+    e.preventDefault();
+    if (!edit.name.trim() || !edit.unit.trim()) return;
+    const item = { ...edit, name: edit.name.trim(), unit: edit.unit.trim(), cal: num(edit.cal), p: num(edit.p), c: num(edit.c), f: num(edit.f), note: edit.id ? edit.note : 'Added by you' };
+    if (edit.id && item.note === 'USDA') item.note = 'Edited';
+    update((s) => { s.pantry = s.pantry || []; if (item.id) { const i = s.pantry.findIndex((x) => x.id === item.id); s.pantry[i] = item; } else s.pantry.push({ ...item, id: 'k-' + uid() }); });
+    toast(`${item.name} saved to your kitchen`, 'info'); setEdit(null);
+  };
+  return (
+    <Card title="Your kitchen" subtitle={`${pantry.length} ingredients · nutrition per 1 unit`} icon="utensils"
+      action={<div className="flex gap-2 shrink-0"><button className={btnGhost + ' !py-1.5 text-xs'} onClick={() => setEdit({ name: '', unit: '', cal: '', p: '', c: '', f: '' })}><Icon name="plus" className="w-3.5 h-3.5" />Add</button><button className={btnGhost + ' !py-1.5 text-xs'} onClick={onClose}>Done</button></div>}>
+      {edit && (
+        <form onSubmit={saveItem} className="mb-4 rounded-xl border border-violet-300/30 bg-violet-400/[0.04] p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+          <div className="col-span-2"><label className={labelCls}>Ingredient</label><input autoFocus className={inputCls} placeholder="Shredded mozzarella" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></div>
+          <div className="col-span-2 sm:col-span-1"><label className={labelCls}>Per 1…</label><input className={inputCls} placeholder="cup, oz, slice" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /></div>
+          {[['cal', 'kcal'], ['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([kk, l]) => (
+            <div key={kk} className={kk === 'cal' ? '' : ''}><label className={labelCls}>{l}</label><input type="number" inputMode="decimal" step="any" className={inputCls} value={edit[kk]} onChange={(e) => setEdit({ ...edit, [kk]: e.target.value })} /></div>
+          ))}
+          <div className="col-span-2 sm:col-span-6 flex gap-2 justify-end"><button type="button" className={btnGhost} onClick={() => setEdit(null)}>Cancel</button><button type="submit" className={btnPrimary}>Save</button></div>
+        </form>
+      )}
+      <ul className="divide-y divide-white/5">
+        {pantry.map((x) => (
+          <li key={x.id} className="py-2 flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm text-white truncate">{x.name} <span className="text-zinc-400 text-xs">· per {x.unit}</span></div>
+              <div className="text-[11px] text-zinc-400 tabular-nums truncate">{fmtInt(x.cal)} kcal · P {x.p} · C {x.c} · F {x.f}{x.note && x.note !== 'USDA' ? ` · ${x.note}` : ''}</div>
+            </div>
+            <button className={btnIcon + ' !w-7 !h-7 shrink-0'} aria-label={`Edit ${x.name}`} onClick={() => setEdit({ ...x })}><Icon name="edit" className="w-3.5 h-3.5" /></button>
+            <ConfirmButton className={btnIcon + ' !w-7 !h-7 shrink-0'} confirmText="✕" onConfirm={() => update((s) => { s.pantry = (s.pantry || []).filter((y) => y.id !== x.id); })}><Icon name="trash" className="w-3.5 h-3.5" /></ConfirmButton>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
