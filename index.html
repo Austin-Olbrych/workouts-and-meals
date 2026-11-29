@@ -81,6 +81,21 @@ const DAY_KEYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const DAY_NAMES = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
 const MUSCLES = ['Chest', 'Quads', 'Hamstrings', 'Glutes', 'Adductors', 'Back', 'Shoulders', 'Traps', 'Triceps', 'Biceps', 'Calves', 'Core', 'Full body', 'Other'];
 const PRIORITY = ['Chest', 'Quads', 'Hamstrings', 'Glutes'];
+// Best guess at the target muscle from an exercise name (first match wins).
+const MUSCLE_RULES = [
+  [/hip ?abduct|abductor/i, 'Glutes'], [/hip ?adduct|adductor|lateral (squat|lunge)/i, 'Adductors'],
+  [/calf|calves/i, 'Calves'], [/shrug/i, 'Traps'],
+  [/leg curl|hamstring|\brdl\b|romanian|stiff.?leg|good ?morning|nordic|deadlift/i, 'Hamstrings'],
+  [/curl/i, 'Biceps'],
+  [/pushdown|push-down|skull|tricep|overhead.*extension|kickback|close.?grip (bench|press)|\bdips?\b(?!.*chest)/i, 'Triceps'],
+  [/hip thrust|glute|back extension/i, 'Glutes'],
+  [/rear.?delt|face pull|upright row|lateral raise|front raise|shoulder|overhead press|military|arnold/i, 'Shoulders'],
+  [/\brows?\b|pulldown|pull-down|pull.?up|chin.?up|\blats?\b|straight.?arm|pullover/i, 'Back'],
+  [/squat|leg press|lunge|step.?up|leg extension|\bhack\b|sissy/i, 'Quads'],
+  [/crunch|plank|leg (raise|lift)|\bab\b|\babs\b|core|sit.?up|twist|wheel|hollow|dead ?bug|pallof/i, 'Core'],
+  [/bench|chest|\bpec|\bfly|flye|push.?up|incline|decline|\bpress\b/i, 'Chest'],
+];
+const guessMuscle = (name) => { const n = String(name || ''); for (const [re, m] of MUSCLE_RULES) if (re.test(n)) return m; return null; };
 const TABS = ['today', 'workouts', 'nutrition', 'progress'];
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -1005,6 +1020,7 @@ function WorkoutsView({ state, update, toast, today }) {
   const [edit, setEdit] = useState(false);
   const [dayOverride, setDayOverride] = useState(null);
   const [extraName, setExtraName] = useState('');
+  const [extraMuscle, setExtraMuscle] = useState('Other');
   useEffect(() => setDayOverride(null), [date]);
 
   const prog = activeProgram(state);
@@ -1127,6 +1143,7 @@ function WorkoutsView({ state, update, toast, today }) {
                     onRemoveSet={() => mutate((log) => { if (log.exercises[i].sets.length > 1) log.exercises[i].sets.pop(); })}
                     onRemove={!planEx ? () => mutate((log) => { log.exercises.splice(i, 1); }) : null}
                     onSkip={() => mutate((log) => { log.exercises[i].skipped = !log.exercises[i].skipped; })}
+                    onMuscle={!planEx ? (m) => mutate((log) => { log.exercises[i].muscle = m; }) : null}
                   />
                 );
               })}
@@ -1134,8 +1151,9 @@ function WorkoutsView({ state, update, toast, today }) {
               {session.walk && <WalkBlock walk={session.walk} target={plan.walkTarget} profile={state.profile} onChange={walkChange} onDone={walkDone} />}
 
               <div className={`${glass} p-4 flex flex-col sm:flex-row gap-2`}>
-                <input className={inputCls} placeholder="Add an extra exercise to this session…" value={extraName} onChange={(e) => setExtraName(e.target.value)} list="exercise-list" />
-                <button className={btnGhost} onClick={() => { if (!extraName.trim()) return; mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name: extraName.trim(), muscle: 'Other', sets: [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); }); setExtraName(''); }}><Icon name="plus" className="w-4 h-4" />Add</button>
+                <input className={inputCls} placeholder="Add an extra exercise to this session…" value={extraName} onChange={(e) => { setExtraName(e.target.value); const g = guessMuscle(e.target.value); if (g) setExtraMuscle(g); }} list="exercise-list" />
+                <select className={inputCls + ' sm:!w-40 shrink-0'} aria-label="Target muscle" value={extraMuscle} onChange={(e) => setExtraMuscle(e.target.value)}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
+                <button className={btnGhost} onClick={() => { if (!extraName.trim()) return; mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name: extraName.trim(), muscle: extraMuscle, sets: [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); }); toast(`Added ${extraName.trim()} · ${extraMuscle}`, 'info'); setExtraName(''); setExtraMuscle('Other'); }}><Icon name="plus" className="w-4 h-4" />Add</button>
                 {logged && <ConfirmButton className={btnGhost} onConfirm={() => update((s) => { delete s.workoutLogs[date]; })} confirmText="Tap to reset">Reset to plan</ConfirmButton>}
               </div>
             </>
@@ -1148,13 +1166,13 @@ function WorkoutsView({ state, update, toast, today }) {
         </div>
       </div>
       <datalist id="exercise-list">
-        {['Back Squat', 'Front Squat', 'Hack Squat', 'Leg Press', 'Romanian Deadlift', 'Conventional Deadlift', 'Barbell Hip Thrust', 'Bulgarian Split Squat', 'Walking Lunge', 'Leg Extension', 'Seated Leg Curl', 'Lying Leg Curl', 'Standing Calf Raise', 'Seated Calf Raise', 'Barbell Bench Press', 'Incline Barbell Bench', 'Incline Dumbbell Press', 'Dumbbell Bench Press', 'Weighted Dip', 'Cable Fly (low to high)', 'Pec Deck', 'Machine Chest Press', 'Push-Up', 'Overhead Press', 'Seated DB Shoulder Press', 'Lateral Raise', 'Rear Delt Fly', 'Face Pull', 'Pull-Up', 'Lat Pulldown', 'Barbell Row', 'Seated Cable Row', 'Chest-Supported DB Row', 'EZ-Bar Curl', 'Hammer Curl', 'Rope Triceps Pushdown', 'Overhead Triceps Extension', 'Hanging Leg Raise', 'Cable Crunch', 'Plank'].map((n) => <option key={n} value={n} />)}
+        {['Back Squat', 'Front Squat', 'Hack Squat', 'Leg Press', 'Romanian Deadlift', 'Conventional Deadlift', 'Barbell Hip Thrust', 'Bulgarian Split Squat', 'Walking Lunge', 'Leg Extension', 'Seated Leg Curl', 'Lying Leg Curl', 'Standing Calf Raise', 'Seated Calf Raise', 'Barbell Bench Press', 'Incline Barbell Bench', 'Incline Dumbbell Press', 'Dumbbell Bench Press', 'Weighted Dip', 'Cable Fly (low to high)', 'Pec Deck', 'Machine Chest Press', 'Push-Up', 'Overhead Press', 'Seated DB Shoulder Press', 'Lateral Raise', 'Rear Delt Fly', 'Face Pull', 'Pull-Up', 'Lat Pulldown', 'Barbell Row', 'Seated Cable Row', 'Chest-Supported DB Row', 'EZ-Bar Curl', 'Hammer Curl', 'Rope Triceps Pushdown', 'Overhead Triceps Extension', 'Hanging Leg Raise', 'Cable Crunch', 'Plank', 'Hammer Curl', 'Incline Dumbbell Curl', 'Preacher Curl', 'EZ-Bar Skull Crusher', 'Cable Kickback', 'Dip Machine', 'Goblet Squat', 'Lateral Squat', 'Cable Lateral Raise', 'Front Raise', 'Cable Shrug', 'Pec Deck', 'Hip Abduction', 'Hip Adduction', 'Leg Lifts', 'Twisting Crunch'].map((n) => <option key={n} value={n} />)}
       </datalist>
     </div>
   );
 }
 
-function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAddSet, onRemoveSet, onRemove, onSkip }) {
+function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAddSet, onRemoveSet, onRemove, onSkip, onMuscle }) {
   if (ex.skipped) {
     return (
       <div className={`${glass} px-4 py-3 sm:px-5 flex items-center justify-between gap-3 opacity-60`}>
@@ -1178,7 +1196,9 @@ function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAdd
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs text-zinc-500 tabular-nums font-semibold">{pad(idx + 1)}</span>
             <h3 className="font-semibold text-white">{ex.name}</h3>
-            <Chip tone={PRIORITY.includes(ex.muscle) ? 'violet' : 'zinc'}>{ex.muscle}</Chip>
+            {onMuscle
+              ? <select aria-label="Target muscle" value={ex.muscle} onChange={(e) => onMuscle(e.target.value)} className="rounded-full border border-white/15 bg-white/5 text-[11px] text-zinc-200 px-2 py-0.5 outline-none">{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
+              : <Chip tone={PRIORITY.includes(ex.muscle) ? 'violet' : 'zinc'}>{ex.muscle}</Chip>}
             {planEx?.caution && <Chip tone="amber">Pain-free only</Chip>}
             {planEx?.circuit && <Chip tone="purple">Circuit {planEx.circuit}</Chip>}
           </div>
@@ -1350,13 +1370,13 @@ function DayEditor({ prog, dk, update }) {
             <div key={e.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <div className="flex gap-2 items-center">
                 <span className="text-xs text-zinc-500 font-semibold tabular-nums w-5">{pad(i + 1)}</span>
-                <input className={inputCls + ' font-semibold'} value={e.name} list="exercise-list" onChange={(ev) => setEx(i, 'name', ev.target.value)} aria-label="Exercise name" />
+                <input className={inputCls + ' font-semibold'} value={e.name} list="exercise-list" onChange={(ev) => { const v = ev.target.value, g = guessMuscle(v); setDay((d) => { const x = d.exercises[i]; const auto = x.name === 'New exercise' || x.muscle === guessMuscle(x.name) || x.muscleAuto; x.name = v; if (g && auto) { x.muscle = g; x.muscleAuto = true; } }); }} aria-label="Exercise name" />
                 <button className={btnIcon} aria-label="Move up" onClick={() => move(i, -1)}><Icon name="up" className="w-4 h-4" /></button>
                 <button className={btnIcon} aria-label="Move down" onClick={() => move(i, 1)}><Icon name="down" className="w-4 h-4" /></button>
                 <ConfirmButton className={btnIcon} confirmText="✕?" onConfirm={() => setDay((d) => { d.exercises.splice(i, 1); })}><Icon name="trash" className="w-4 h-4" /></ConfirmButton>
               </div>
               <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 mt-2">
-                <div><label className={labelCls}>Muscle</label><select className={inputCls} value={e.muscle} onChange={(ev) => setEx(i, 'muscle', ev.target.value)}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select></div>
+                <div><label className={labelCls}>Muscle</label><select className={inputCls} value={e.muscle} onChange={(ev) => setDay((d) => { d.exercises[i].muscle = ev.target.value; d.exercises[i].muscleAuto = false; })}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select></div>
                 <div><label className={labelCls}>Sets</label><input type="number" className={inputCls} value={e.sets} onChange={(ev) => setEx(i, 'sets', Math.max(1, num(ev.target.value)) )} /></div>
                 <div><label className={labelCls}>Rep min</label><input type="number" className={inputCls} value={e.repMin} onChange={(ev) => setEx(i, 'repMin', n(ev.target.value))} /></div>
                 <div><label className={labelCls}>Rep max</label><input type="number" className={inputCls} value={e.repMax} onChange={(ev) => setEx(i, 'repMax', n(ev.target.value))} /></div>
