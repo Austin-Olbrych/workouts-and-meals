@@ -359,29 +359,6 @@ const DEFAULT_PANTRY = [
   kit('popcorn', 'Popcorn, air-popped', 'cup', 31, 1, 6.2, 0.4),
 ];
 
-const FOOD_DB = [
-  { id: 'f-whey', name: 'Whey protein (1 scoop)', cal: 120, p: 24, c: 3, f: 1.5 },
-  { id: 'f-greek', name: 'Nonfat Greek yogurt (1 cup)', cal: 130, p: 23, c: 9, f: 0 },
-  { id: 'f-chicken', name: 'Chicken breast (6 oz cooked)', cal: 280, p: 53, c: 0, f: 6 },
-  { id: 'f-cottage', name: 'Cottage cheese, 2% (1 cup)', cal: 180, p: 24, c: 10, f: 5 },
-  { id: 'f-tuna', name: 'Tuna pouch (2.6 oz)', cal: 80, p: 17, c: 0, f: 1 },
-  { id: 'f-eggs', name: '3 whole eggs', cal: 215, p: 19, c: 1, f: 15 },
-  { id: 'f-jerky', name: 'Beef jerky (1 oz)', cal: 80, p: 11, c: 4, f: 1 },
-  { id: 'f-milk', name: '2% milk (1 cup)', cal: 120, p: 8, c: 12, f: 5 },
-  { id: 'f-rice', name: 'White rice (1 cup cooked)', cal: 205, p: 4, c: 45, f: 0 },
-  { id: 'f-bagel', name: 'Plain bagel', cal: 280, p: 11, c: 55, f: 2 },
-  { id: 'f-banana', name: 'Banana', cal: 105, p: 1, c: 27, f: 0, fav: true },
-  { id: 'f-popcorn', name: 'Popcorn (3 cups air-popped)', cal: 95, p: 3, c: 19, f: 1, fav: true },
-  { id: 'f-edamame', name: 'Edamame (1 cup shelled)', cal: 190, p: 18, c: 14, f: 8, fav: true },
-  { id: 'f-oats', name: 'Oats (½ cup dry)', cal: 150, p: 5, c: 27, f: 3 },
-  { id: 'f-sweetpot', name: 'Sweet potato (medium)', cal: 115, p: 2, c: 27, f: 0 },
-  { id: 'f-ricecake', name: 'Rice cakes + honey (2)', cal: 130, p: 2, c: 30, f: 0 },
-  { id: 'f-pb', name: 'Peanut butter (2 tbsp)', cal: 190, p: 7, c: 7, f: 16 },
-  { id: 'f-almonds', name: 'Almonds (1 oz)', cal: 165, p: 6, c: 6, f: 14 },
-  { id: 'f-avocado', name: 'Avocado (½)', cal: 160, p: 2, c: 9, f: 15 },
-  { id: 'f-salmon', name: 'Salmon (5 oz cooked)', cal: 290, p: 32, c: 0, f: 17 },
-];
-
 const DEFAULT_SUPPS = [
   { id: 's-preworkout', name: 'Pre-workout', dose: 'Raw Pump Non-Stim · 1 scoop', when: 'No calories' },
   { id: 's-collagen', name: 'Collagen', dose: '1 scoop (4 g)', when: '', mealId: 'm-collagen' },
@@ -621,32 +598,6 @@ function sessionStats(log) {
   return { sets, volume };
 }
 
-function recommend(s, t, date) {
-  const tot = dayTotals(s, date);
-  const R = { cal: t.cal - tot.cal, p: t.p - tot.p, c: t.c - tot.c, f: t.f - tot.f };
-  if (R.cal < 120 && R.p < 10) return { R, items: [] };
-  const W = { p: 2.2, c: 1, f: 0.8 };
-  const pool = [...s.meals.map((m) => ({ ...m, source: 'Your meal' })), ...FOOD_DB.map((m) => ({ ...m, source: m.fav ? 'Your snack' : 'Quick add' }))];
-  const items = pool.map((x) => {
-    let benefit = 0, penalty = 0;
-    for (const k of ['p', 'c', 'f']) {
-      const rem = Math.max(0, R[k]);
-      benefit += (W[k] * Math.min(x[k], rem)) / (t[k] || 1);
-      penalty += ((W[k] * Math.max(0, x[k] - rem)) / (t[k] || 1)) * 1.2;
-    }
-    penalty += (Math.max(0, x.cal - Math.max(0, R.cal)) / (t.cal || 1)) * 3;
-    return { ...x, score: benefit - penalty + (x.fav || x.source === 'Your meal' ? 0.06 : 0) };
-  }).filter((x) => x.score > 0.02).sort((a, b) => b.score - a.score).slice(0, 6).map((x) => {
-    let reason;
-    if (R.p > 5 && x.p >= 10) reason = `Covers ${Math.round(Math.min(x.p, R.p))} g of your ${Math.round(R.p)} g protein gap`;
-    else if (R.c > 5 && x.c >= 15) reason = `Adds ${Math.round(Math.min(x.c, R.c))} g of the ${Math.round(R.c)} g carbs left`;
-    else if (R.f > 3 && x.f >= 8) reason = `Adds ${Math.round(Math.min(x.f, R.f))} g of the ${Math.round(R.f)} g fat left`;
-    else reason = `Light ${x.cal} kcal top-up`;
-    return { ...x, reason };
-  });
-  return { R, items };
-}
-
 function loadInitial() {
   const stored = storage.load();
   if (stored && stored.version === 1 && Array.isArray(stored.programs) && stored.programs.length) return normalize(stored);
@@ -862,7 +813,6 @@ function TodayView({ state, update, toast, go, targets, today, toggleSupp, addWa
   const weekCount = workoutsInWeek(state, weekStart(today));
   const streak = weekStreak(state, today);
   const hydra = hydrationStreak(state, today);
-  const { R, items } = recommend(state, targets, today);
   const st = sessionStats(log);
   const totalSets = (log?.exercises || plan.exercises).reduce((a, e) => a + (e.skipped ? 0 : Array.isArray(e.sets) ? e.sets.length : e.sets), 0);
   const hour = new Date().getHours();
@@ -966,7 +916,7 @@ function TodayView({ state, update, toast, go, targets, today, toggleSupp, addWa
         </Card>
 
         {/* Protein + calories */}
-        <Card title="Fuel" subtitle={`${fmtInt(Math.max(0, R.cal))} kcal left today`} icon="flame">
+        <Card title="Fuel" subtitle={`${fmtInt(Math.max(0, targets.cal - tot.cal))} kcal left today`} icon="flame">
           <div className="space-y-3">
             <MacroBar label="Protein" value={tot.p} goal={targets.p} />
             <MacroBar label="Calories" value={tot.cal} goal={targets.cal} unit="" color="bg-purple-400" glow="shadow-[0_0_14px_rgba(192,132,252,.7)]" />
@@ -997,10 +947,7 @@ function TodayView({ state, update, toast, go, targets, today, toggleSupp, addWa
         </Card>
       </div>
 
-      <div className="grid lg:grid-cols-4 gap-5 items-start">
-        <RecoveryCard state={state} update={update} today={today} />
-        <div className="lg:col-span-3"><Recommendations items={items.slice(0, 4)} R={R} targets={targets} onAdd={(x) => addFood(today, x)} compact /></div>
-      </div>
+      <RecoveryCard state={state} update={update} today={today} />
     </div>
   );
 }
@@ -1014,7 +961,7 @@ function RecoveryCard({ state, update, today }) {
   const setSteps = (v) => update((s) => { s.steps = s.steps || {}; if (v === '') delete s.steps[today]; else s.steps[today] = Math.max(0, Math.round(Number(v))); });
   return (
     <Card title="Recovery" subtitle={`Goals: ${sleepGoal} h sleep · ${fmtInt(stepGoal)} steps`} icon="moon" accent="text-indigo-300">
-      <div className="space-y-4">
+      <div className="grid sm:grid-cols-3 gap-4 sm:gap-6 items-start">
         <div>
           <div className="flex items-baseline justify-between mb-1.5"><label className={labelCls + ' !mb-0'}>Sleep last night (h)</label>{sl != null && <span className={`text-xs tabular-nums ${sl >= sleepGoal ? 'text-violet-300' : 'text-zinc-400'}`}>{sl >= sleepGoal ? 'Goal hit' : `${(sleepGoal - sl).toFixed(1)} h short`}</span>}</div>
           <Stepper label="hours slept" value={sl ?? ''} step={0.5} onChange={setSleep} />
@@ -1545,31 +1492,6 @@ function SuppToggle({ sp, on, at, meal, onToggle, compact }) {
   );
 }
 
-function Recommendations({ items, R, targets, onAdd, compact }) {
-  const gaps = [['Protein', R.p, targets.p, 'g'], ['Carbs', R.c, targets.c, 'g'], ['Fat', R.f, targets.f, 'g']].filter((g) => g[1] > 0).sort((a, b) => b[1] / b[2] - a[1] / a[2]);
-  return (
-    <Card title="Close the gap" subtitle={items.length ? (gaps.length ? `Biggest gap: ${gaps[0][0].toLowerCase()} — ${fmtInt(gaps[0][1])}${gaps[0][3]} left · ${fmtInt(Math.max(0, R.cal))} kcal remaining` : `${fmtInt(R.cal)} kcal remaining`) : 'You’re on target for today'} icon="sparkle" accent="text-purple-300">
-      {items.length ? (
-        <div className={`grid sm:grid-cols-2 ${compact ? 'xl:grid-cols-2' : 'xl:grid-cols-4'} gap-3`}>
-          {items.map((x) => (
-            <div key={x.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3 flex flex-col">
-              <div className="flex items-start justify-between gap-2">
-                <div className="text-sm font-semibold text-white leading-snug">{x.name}</div>
-                <Chip tone={x.source === 'Quick add' ? 'zinc' : 'violet'}>{x.source}</Chip>
-              </div>
-              <div className="text-xs text-purple-200/90 mt-1.5">{x.reason}</div>
-              <div className="text-[11px] text-zinc-400 mt-1 tabular-nums">{x.cal} kcal · P {x.p} · C {x.c} · F {x.f}</div>
-              <button className={btnGhost + ' mt-3 !py-1.5 text-xs'} onClick={() => onAdd(x)}><Icon name="plus" className="w-3.5 h-3.5" />Log it</button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="text-sm text-violet-200">Calories and protein are covered. Nice day of eating.</p>
-      )}
-    </Card>
-  );
-}
-
 function NutritionView({ state, update, toast, today, targets, toggleSupp, addWater, addFood }) {
   const [date, setDate] = useState(today);
   const [libEdit, setLibEdit] = useState(null);
@@ -1584,7 +1506,6 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
   const water = waterTotal(state, date);
   const goalW = num(state.profile.waterGoal) || 100;
   const log = state.foodLog[date] || [];
-  const { R, items } = recommend(state, targets, date);
   const supps = state.supplements;
   const suppDone = supps.filter((sp) => state.suppLog[date]?.[sp.id]).length;
   const tags = ['All', ...Array.from(new Set(state.meals.map((m) => m.tag)))];
@@ -1692,7 +1613,6 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
         {kitchenOpen && <KitchenManager state={state} update={update} toast={toast} startName={kitchenOpen.name} onClose={() => setKitchenOpen(null)} />}
       </div>
 
-      <Recommendations items={items.slice(0, 4)} R={R} targets={targets} onAdd={(x) => addFood(date, x)} />
 
       <Card title="My meals" subtitle="Your regular meals — one tap logs the full macros" icon="utensils"
         action={<button className={btnGhost} onClick={() => setLibEdit({ id: null, name: '', tag: 'Lunch', cal: '', p: '', c: '', f: '' })}><Icon name="plus" className="w-4 h-4" />New meal</button>}>
