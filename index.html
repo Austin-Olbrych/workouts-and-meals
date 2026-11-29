@@ -1537,8 +1537,6 @@ function Recommendations({ items, R, targets, onAdd, compact }) {
 function NutritionView({ state, update, toast, today, targets, toggleSupp, addWater, addFood }) {
   const [date, setDate] = useState(today);
   const [libEdit, setLibEdit] = useState(null);
-  const [recipeIn, setRecipeIn] = useState(null);
-  const builderRef = useRef(null);
   const [custom, setCustom] = useState({ name: '', cal: '', p: '', c: '', f: '' });
   const [customOz, setCustomOz] = useState('');
   const [filter, setFilter] = useState('All');
@@ -1650,8 +1648,6 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
         </Card>
       </div>
 
-      <div ref={builderRef}><RecipeBuilder state={state} update={update} toast={toast} date={date} today={today} addFood={addFood} incoming={recipeIn} onLoaded={() => setRecipeIn(null)} /></div>
-
       <Recommendations items={items.slice(0, 4)} R={R} targets={targets} onAdd={(x) => addFood(date, x)} />
 
       <Card title="My meals" subtitle="Your regular meals — one tap logs the full macros" icon="utensils"
@@ -1666,7 +1662,6 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0"><div className="text-sm font-semibold text-white">{m.name}</div><div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-1.5">{m.tag}{m.est && <Chip tone="amber">Estimate — tap ✎ to set</Chip>}</div></div>
                 <div className="flex gap-1 shrink-0">
-                  {m.recipe && <button className={btnIcon + ' !w-7 !h-7'} aria-label="Edit ingredients" title="Edit ingredients" onClick={() => { setRecipeIn(m); try { builderRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {} }}><Icon name="utensils" className="w-3.5 h-3.5" /></button>}
                   <button className={btnIcon + ' !w-7 !h-7'} aria-label="Edit meal" onClick={() => setLibEdit({ ...m })}><Icon name="edit" className="w-3.5 h-3.5" /></button>
                   <ConfirmButton className={btnIcon + ' !w-7 !h-7'} confirmText="✕" onConfirm={() => update((s) => { s.meals = s.meals.filter((x) => x.id !== m.id); })}><Icon name="trash" className="w-3.5 h-3.5" /></ConfirmButton>
                 </div>
@@ -1684,250 +1679,6 @@ function NutritionView({ state, update, toast, today, targets, toggleSupp, addWa
 
       <NutritionWeekChart state={state} targets={targets} today={today} />
     </div>
-  );
-}
-
-/* =========================================================
-   Recipe builder — USDA FoodData Central
-   ========================================================= */
-const FDC = 'https://api.nal.usda.gov/fdc/v1';
-const FDC_NUM = { cal: ['208', '957', '958'], p: ['203'], f: ['204'], c: ['205'] };
-const FDC_ID = { '1008': '208', '2047': '957', '2048': '958', '1003': '203', '1004': '204', '1005': '205' };
-
-// Macros per 100 g from either the search shape {nutrientNumber, value, unitName}
-// or the detail shape {nutrient: {number, unitName}, amount}.
-function per100From(food) {
-  const list = (food && food.foodNutrients) || [];
-  const numOf = (x) => String(x.nutrientNumber ?? (x.nutrient && x.nutrient.number) ?? FDC_ID[String(x.nutrientId ?? (x.nutrient && x.nutrient.id))] ?? '');
-  const unitOf = (x) => String(x.unitName ?? (x.nutrient && x.nutrient.unitName) ?? '').toUpperCase();
-  const valOf = (x) => Number(x.value ?? x.amount) || 0;
-  const get = (nums, kcal) => {
-    for (const n of nums) {
-      const hit = list.find((x) => numOf(x) === n && (!kcal || !unitOf(x) || unitOf(x) === 'KCAL'));
-      if (hit) return valOf(hit);
-    }
-    return 0;
-  };
-  return { cal: get(FDC_NUM.cal, true), p: get(FDC_NUM.p), c: get(FDC_NUM.c), f: get(FDC_NUM.f) };
-}
-
-// Units the amount can be entered in: grams, ounces, pounds, plus the food's own portions.
-function unitsFor(food) {
-  const out = [{ label: 'g', g: 1 }, { label: 'oz', g: 28.35 }, { label: 'lb', g: 453.6 }];
-  const add = (label, g) => {
-    label = String(label || '').replace(/^\s*1(\.0)?\s+/, '').trim();
-    if (!label || !(g > 0) || /not specified/i.test(label)) return;
-    out.push({ label: label.length > 40 ? label.slice(0, 40) + '…' : label, g });
-  };
-  (food.foodPortions || []).forEach((p) => {
-    const gw = Number(p.gramWeight), amt = Number(p.amount) || 1;
-    if (!gw) return;
-    const unit = p.measureUnit && p.measureUnit.name && p.measureUnit.name !== 'undetermined' ? p.measureUnit.name : '';
-    const mod = p.modifier && !/^\d+$/.test(p.modifier) ? p.modifier : '';
-    const label = p.portionDescription && !/not specified/i.test(p.portionDescription) ? p.portionDescription : [unit, mod].filter(Boolean).join(' ');
-    add(label, gw / amt);
-  });
-  (food.foodMeasures || []).forEach((m) => add(m.disseminationText, Number(m.gramWeight)));
-  if (Number(food.servingSize) > 0 && /^(g|grm|ml|mlt)$/i.test(food.servingSizeUnit || '')) {
-    add(`serving${food.householdServingFullText ? ` (${food.householdServingFullText})` : ''}`, Number(food.servingSize));
-  }
-  const seen = new Set();
-  return out.filter((u) => (seen.has(u.label) ? false : seen.add(u.label)));
-}
-
-const prettyFood = (s) => { s = String(s || '').trim(); return s && s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; };
-const blankRecipe = () => ({ name: '', servings: 1, tag: 'Lunch', items: [], editingId: null });
-const r1 = (n) => Math.round(n * 10) / 10;
-
-function itemMacros(it) {
-  if (it.custom) return { cal: num(it.cal), p: num(it.p), c: num(it.c), f: num(it.f), g: null };
-  const u = (it.units || []).find((x) => x.label === it.unit) || { g: 1 };
-  const g = num(it.amount) * u.g, k = g / 100, m = it.per100 || {};
-  return { cal: num(m.cal) * k, p: num(m.p) * k, c: num(m.c) * k, f: num(m.f) * k, g };
-}
-
-function RecipeBuilder({ state, update, toast, date, today, addFood, incoming, onLoaded }) {
-  const key = state.profile.fdcKey || '';
-  const [draft, setDraft] = useState(() => {
-    try { const d = JSON.parse(localStorage.getItem('wm-recipe-draft')); if (d && Array.isArray(d.items)) return d; } catch (e) {}
-    return blankRecipe();
-  });
-  const [keyInput, setKeyInput] = useState('');
-  const [q, setQ] = useState('');
-  const [mode, setMode] = useState('generic');
-  const [results, setResults] = useState([]);
-  const [loading, setLoading] = useState(false);
-  const [adding, setAdding] = useState(null);
-  const [err, setErr] = useState('');
-
-  useEffect(() => { try { localStorage.setItem('wm-recipe-draft', JSON.stringify(draft)); } catch (e) {} }, [draft]);
-  useEffect(() => {
-    if (!incoming) return;
-    setDraft({ name: incoming.name, servings: incoming.recipe.servings || 1, tag: incoming.tag || 'Lunch', editingId: incoming.id, items: incoming.recipe.items.map((it) => ({ ...it, key: uid() })) });
-    onLoaded();
-  }, [incoming]);
-
-  const fdcError = (status) => (status === 403 ? 'The USDA key was rejected — check it under “Change key”.' : status === 429 ? 'USDA rate limit reached. The demo key allows ~30 searches an hour; your own free key allows 1,000.' : 'Couldn’t reach the USDA database. Check your connection and try again.');
-
-  useEffect(() => {
-    if (!key || q.trim().length < 2) { setResults([]); setErr(''); return; }
-    const ctrl = new AbortController();
-    const t = setTimeout(async () => {
-      setLoading(true); setErr('');
-      try {
-        const types = mode === 'brands' ? 'Branded' : 'Foundation,SR Legacy,Survey (FNDDS)';
-        const url = `${FDC}/foods/search?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(q.trim())}&pageSize=15&dataType=${encodeURIComponent(types)}`;
-        const r = await fetch(url, { signal: ctrl.signal });
-        if (!r.ok) throw { status: r.status };
-        const j = await r.json();
-        setResults((j.foods || []).map((f) => ({ fdcId: f.fdcId, name: prettyFood(f.description), brand: prettyFood(f.brandName || f.brandOwner || ''), type: f.dataType, per100: per100From(f), raw: f })));
-      } catch (e) { if (e && e.name === 'AbortError') return; setErr(fdcError(e && e.status)); setResults([]); }
-      finally { setLoading(false); }
-    }, 450);
-    return () => { clearTimeout(t); ctrl.abort(); };
-  }, [q, mode, key]);
-
-  const addResult = async (r) => {
-    setAdding(r.fdcId);
-    let units = unitsFor(r.raw), per100 = r.per100;
-    try {
-      const resp = await fetch(`${FDC}/food/${r.fdcId}?api_key=${encodeURIComponent(key)}`);
-      if (resp.ok) {
-        const d = await resp.json();
-        const u2 = unitsFor(d); if (u2.length > units.length) units = u2;
-        const p2 = per100From(d); if (p2.cal || p2.p || p2.c || p2.f) per100 = p2;
-      }
-    } catch (e) {}
-    const def = units.find((u) => !['g', 'oz', 'lb'].includes(u.label));
-    setDraft((d) => ({ ...d, items: [...d.items, { key: uid(), fdcId: r.fdcId, name: r.name, brand: r.brand, per100, units, unit: def ? def.label : 'g', amount: def ? 1 : 100 }] }));
-    setAdding(null); setQ(''); setResults([]);
-  };
-
-  const setItem = (k, patch) => setDraft((d) => ({ ...d, items: d.items.map((it) => (it.key === k ? { ...it, ...patch } : it)) }));
-  const removeItem = (k) => setDraft((d) => ({ ...d, items: d.items.filter((it) => it.key !== k) }));
-  const addCustom = () => setDraft((d) => ({ ...d, items: [...d.items, { key: uid(), custom: true, name: '', cal: '', p: '', c: '', f: '' }] }));
-
-  const total = draft.items.reduce((a, it) => { const m = itemMacros(it); return { cal: a.cal + m.cal, p: a.p + m.p, c: a.c + m.c, f: a.f + m.f }; }, { cal: 0, p: 0, c: 0, f: 0 });
-  const sv = Math.max(1, num(draft.servings) || 1);
-  const per = { cal: Math.round(total.cal / sv), p: r1(total.p / sv), c: r1(total.c / sv), f: r1(total.f / sv) };
-  const canSave = draft.items.length > 0 && draft.name.trim();
-
-  const save = () => {
-    if (!canSave) { toast('Give it a name and at least one ingredient', 'warn'); return; }
-    const meal = {
-      id: draft.editingId || 'm-' + uid(), name: draft.name.trim(), tag: draft.tag, ...per, est: false,
-      recipe: { servings: sv, items: draft.items.map(({ key: _k, ...it }) => it) },
-    };
-    update((s) => { const i = s.meals.findIndex((m) => m.id === meal.id); if (i >= 0) s.meals[i] = meal; else s.meals.push(meal); });
-    toast(`${draft.editingId ? 'Updated' : 'Saved'} “${meal.name}” · ${per.cal} kcal, ${per.p} g protein per serving`, 'good');
-    setDraft(blankRecipe());
-  };
-  const logNow = () => {
-    if (!draft.items.length) { toast('Add at least one ingredient', 'warn'); return; }
-    addFood(date, { id: draft.editingId || 'r-' + uid(), name: draft.name.trim() || 'Home-made meal', ...per });
-  };
-
-  if (!key) {
-    return (
-      <Card title="Build a meal from ingredients" subtitle="Uses the USDA FoodData Central database" icon="utensils">
-        <p className="text-sm text-zinc-300 leading-relaxed">Search any food, enter how much you used, and the macros add up for you. It needs a free USDA key (one-time, about 2 minutes):</p>
-        <ol className="mt-3 text-sm text-zinc-300 list-decimal pl-5 space-y-1">
-          <li>Sign up at <a className="text-violet-300 underline" href="https://fdc.nal.usda.gov/api-key-signup" target="_blank" rel="noreferrer">fdc.nal.usda.gov/api-key-signup</a> — the key arrives by email.</li>
-          <li>Paste it below and tap Save.</li>
-        </ol>
-        <form className="mt-4 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (keyInput.trim().length > 10) update((s) => { s.profile.fdcKey = keyInput.trim(); }); }}>
-          <input className={inputCls} placeholder="Paste your USDA API key" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} />
-          <button type="submit" className={btnPrimary}>Save</button>
-        </form>
-        <button className="mt-3 text-xs text-zinc-400 hover:text-white" onClick={() => update((s) => { s.profile.fdcKey = 'DEMO_KEY'; })}>Try it now with the demo key (about 30 searches an hour)</button>
-      </Card>
-    );
-  }
-
-  return (
-    <Card title={draft.editingId ? 'Edit meal ingredients' : 'Build a meal from ingredients'} subtitle={`USDA FoodData Central${key === 'DEMO_KEY' ? ' · demo key' : ''}`} icon="utensils"
-      action={<button className="text-xs text-zinc-400 hover:text-white shrink-0" onClick={() => update((s) => { delete s.profile.fdcKey; })}>Change key</button>}>
-      <div className="grid sm:grid-cols-[minmax(0,1fr)_8rem_9rem] gap-3">
-        <div><label className={labelCls}>Meal name</label><input className={inputCls} placeholder="Egg, sausage & hash browns" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></div>
-        <div><label className={labelCls}>Makes (servings)</label><Stepper label="servings" value={draft.servings} step={1} min={1} onChange={(v) => setDraft({ ...draft, servings: v === '' ? '' : Math.max(1, v) })} /></div>
-        <div><label className={labelCls}>When</label><select className={inputCls} value={draft.tag} onChange={(e) => setDraft({ ...draft, tag: e.target.value })}>{['Breakfast', 'Meal 2', 'Lunch', 'Pre-workout', 'Post-workout', 'Dinner', 'Snack'].map((t) => <option key={t}>{t}</option>)}</select></div>
-      </div>
-
-      <div className="mt-4">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <label className={labelCls + ' !mb-0'}>Add an ingredient</label>
-          <Segmented value={mode} onChange={setMode} options={[{ value: 'generic', label: 'Generic' }, { value: 'brands', label: 'Brands' }]} />
-        </div>
-        <input className={inputCls} placeholder={mode === 'brands' ? 'Search a brand product, e.g. Jimmy Dean sausage' : 'Search a food, e.g. egg, hash browns, penne'} value={q} onChange={(e) => setQ(e.target.value)} />
-        {(loading || err || results.length > 0) && (
-          <div className="mt-2 rounded-xl border border-white/10 bg-zinc-950/60 divide-y divide-white/5 max-h-80 overflow-y-auto">
-            {loading && <div className="px-3 py-2 text-xs text-zinc-400">Searching…</div>}
-            {err && <div className="px-3 py-2 text-xs text-amber-200">{err}</div>}
-            {results.map((r) => (
-              <button key={r.fdcId} type="button" disabled={adding === r.fdcId} onClick={() => addResult(r)} className="w-full text-left px-3 py-2 hover:bg-white/5 flex items-center gap-3">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm text-white truncate">{r.name}</span>
-                  <span className="block text-[11px] text-zinc-400 truncate">{r.brand ? r.brand + ' · ' : ''}{Math.round(r.per100.cal)} kcal · P {r1(r.per100.p)} · C {r1(r.per100.c)} · F {r1(r.per100.f)} per 100 g</span>
-                </span>
-                <span className="text-xs text-violet-300 shrink-0">{adding === r.fdcId ? 'Adding…' : 'Add'}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {draft.items.length > 0 && (
-        <ul className="mt-4 space-y-2">
-          {draft.items.map((it) => {
-            const m = itemMacros(it);
-            return (
-              <li key={it.key} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                {it.custom ? (
-                  <>
-                    <div className="flex gap-2"><input className={inputCls} placeholder="Ingredient name" value={it.name} onChange={(e) => setItem(it.key, { name: e.target.value })} /><button className={btnIcon} aria-label="Remove ingredient" onClick={() => removeItem(it.key)}><Icon name="trash" className="w-4 h-4" /></button></div>
-                    <div className="grid grid-cols-4 gap-2 mt-2">
-                      {[['cal', 'kcal'], ['p', 'Protein'], ['c', 'Carbs'], ['f', 'Fat']].map(([k, l]) => (
-                        <div key={k}><label className="block text-[10px] text-zinc-400 mb-1">{l}</label><input type="number" inputMode="decimal" className={inputCls + ' !px-2'} value={it[k]} onChange={(e) => setItem(it.key, { [k]: e.target.value })} /></div>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0"><div className="text-sm font-medium text-white truncate">{it.name}</div>{it.brand && <div className="text-[11px] text-zinc-400 truncate">{it.brand}</div>}</div>
-                      <button className={btnIcon + ' !w-8 !h-8 shrink-0'} aria-label="Remove ingredient" onClick={() => removeItem(it.key)}><Icon name="trash" className="w-3.5 h-3.5" /></button>
-                    </div>
-                    <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-2 mt-2">
-                      <input type="number" inputMode="decimal" step="any" className={inputCls} aria-label="Amount" value={it.amount} onChange={(e) => setItem(it.key, { amount: e.target.value })} />
-                      <select className={inputCls} aria-label="Unit" value={it.unit} onChange={(e) => setItem(it.key, { unit: e.target.value })}>{(it.units || []).map((u) => <option key={u.label} value={u.label}>{u.label}{!['g', 'oz', 'lb'].includes(u.label) ? ` (${Math.round(u.g)} g)` : ''}</option>)}</select>
-                    </div>
-                  </>
-                )}
-                <div className="text-[11px] text-zinc-300 mt-2 tabular-nums">{Math.round(m.cal)} kcal · P {r1(m.p)} · C {r1(m.c)} · F {r1(m.f)}{m.g != null ? <span className="text-zinc-500"> · {Math.round(m.g)} g</span> : null}</div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <button className="mt-3 text-xs text-zinc-400 hover:text-white" onClick={addCustom}>+ Add an ingredient by hand (from a label)</button>
-
-      {draft.items.length > 0 && (
-        <div className="mt-4 rounded-xl border border-violet-300/25 bg-violet-400/[0.05] p-3">
-          <div className="grid grid-cols-4 gap-2 text-center">
-            {[['kcal', per.cal, 'text-white'], ['Protein', per.p + 'g', 'text-violet-300'], ['Carbs', per.c + 'g', 'text-purple-300'], ['Fat', per.f + 'g', 'text-indigo-300']].map(([l, v, c]) => (
-              <div key={l}><div className={`text-base font-bold tabular-nums ${c}`}>{typeof v === 'number' ? fmtInt(v) : v}</div><div className="text-[10px] text-zinc-400">{l}</div></div>
-            ))}
-          </div>
-          <div className="text-[11px] text-zinc-400 text-center mt-2">{sv > 1 ? `Per serving · whole recipe ${fmtInt(total.cal)} kcal, ${r1(total.p)} g protein` : 'Whole meal'}</div>
-        </div>
-      )}
-
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button className={btnPrimary} onClick={save}><Icon name="check" className="w-4 h-4" />{draft.editingId ? 'Update meal' : 'Save as meal'}</button>
-        <button className={btnGhost} onClick={logNow}><Icon name="plus" className="w-4 h-4" />Log 1 serving {date === today ? 'today' : fmtShort(date)}</button>
-      </div>
-      {(draft.items.length > 0 || draft.name) && <ConfirmButton className="mt-2 w-full text-xs text-zinc-500 hover:text-zinc-300 py-1" confirmText="Tap again to clear" onConfirm={() => setDraft(blankRecipe())}>Clear and start over</ConfirmButton>}
-    </Card>
   );
 }
 
