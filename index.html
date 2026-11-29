@@ -174,6 +174,8 @@ function defaultProgram() {
         ex('d5-cgpull', 'Close-Grip Cable Lat Pulldown', 'Back', 3, 10, 12, 95, 5, 'Build toward 12s.', { baseline: { w: 95, r: [10, 10, 10] } }),
         ex('d5-fly', 'Machine Chest Fly', 'Chest', 3, 10, 12, 145, 10, 'Selectorized stack. Build toward 12/12/12.', { baseline: { w: 145, r: [11, 10, 11] } }),
         ex('d5-rdfly', 'Machine Rear-Delt Fly', 'Shoulders', 3, 10, 15, 100, 10, 'Selectorized stack. Build toward 12–15.', { baseline: { w: 100, r: [10, 10, 10] } }),
+        ex('d5-hammer', 'Hammer Curl', 'Biceps', 3, 10, 12, 0, 5, 'Superset C with skull crushers — alternate, rest 60–90 s after each pair. Per hand.', { circuit: 'C' }),
+        ex('d5-skull', 'EZ-Bar Skull Crusher', 'Triceps', 4, 8, 12, 0, 5, 'Superset C. Lower to the forehead or just behind it; elbows stay pointed up.', { circuit: 'C' }),
       ] },
       Thu: { title: 'Upper Pump + Light Legs', focus: 'Day 6 · optional', type: 'strength', walkTarget: WALK,
         note: 'Optional — skip it if work runs late. Kept shorter than Sunday so shoulders don’t get overdone. Skip the light legs if you’re still sore from Tuesday.',
@@ -256,6 +258,17 @@ function migrate(s) {
     });
     changed = true;
   }
+  if (s.profile && !s.profile.armsV1) { // Nov 29: arm superset on Wednesday — added to the saved program, nothing else touched
+    s.profile = { ...s.profile, armsV1: true };
+    const ref = defaultProgram().days.Wed.exercises.filter((e) => e.circuit === 'C');
+    s.programs = (s.programs || []).map((p) => {
+      if (p.id !== 'prog-rotation' || !p.days || !p.days.Wed) return p;
+      const have = new Set(p.days.Wed.exercises.map((e) => e.id));
+      const add = ref.filter((e) => !have.has(e.id));
+      return add.length ? { ...p, days: { ...p.days, Wed: { ...p.days.Wed, exercises: [...p.days.Wed.exercises, ...add] } } } : p;
+    });
+    changed = true;
+  }
   if (s.profile && !s.profile.yogurtBowlV1) { // added Nov 28
     s.profile = { ...s.profile, yogurtBowlV1: true };
     if (!(s.meals || []).some((m) => m.id === 'm-yogurt-bowl')) s.meals = [...(s.meals || []), structuredClone(DEFAULT_MEALS.find((m) => m.id === 'm-yogurt-bowl'))];
@@ -335,7 +348,7 @@ function defaultProfile() {
 }
 
 // Update markers. Only a brand-new setup starts with these; saved settings must earn them by running the update.
-const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true };
+const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true, armsV1: true };
 
 function defaultState() {
   const prog = defaultProgram();
