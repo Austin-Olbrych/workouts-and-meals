@@ -142,6 +142,33 @@ function ring(pct, size, lw, color, trackColor) {
   return ctx.getImage();
 }
 
+function gauge(pct, value, label, size) {
+  const ctx = new DrawContext();
+  ctx.size = new Size(size, size);
+  ctx.opaque = false;
+  ctx.respectScreenScale = true;
+  const lw = 6, c = size / 2, r = c - lw / 2 - 2;
+  const start = Math.PI * 0.75, sweep = Math.PI * 1.5; // from bottom-left, over the top, to bottom-right
+  const arc = (from, to, color) => {
+    const pts = [];
+    for (let i = 0; i <= 90; i++) { const a = from + ((to - from) * i) / 90; pts.push(new Point(c + r * Math.cos(a), c + r * Math.sin(a))); }
+    const p = new Path(); p.addLines(pts);
+    ctx.addPath(p); ctx.setStrokeColor(color); ctx.setLineWidth(lw); ctx.strokePath();
+    // round the ends
+    [pts[0], pts[pts.length - 1]].forEach((q) => { ctx.setFillColor(color); ctx.fillEllipse(new Rect(q.x - lw / 2, q.y - lw / 2, lw, lw)); });
+  };
+  arc(start, start + sweep, new Color("#ffffff", 0.28));
+  const f = Math.max(0, Math.min(1, pct));
+  if (f > 0) arc(start, start + sweep * Math.max(f, 0.02), Color.white());
+  ctx.setTextAlignedCenter();
+  ctx.setTextColor(Color.white());
+  ctx.setFont(Font.boldRoundedSystemFont(value.length > 4 ? 15 : 18));
+  ctx.drawTextInRect(value, new Rect(0, c - 13, size, 24));
+  ctx.setFont(Font.semiboldSystemFont(8));
+  ctx.drawTextInRect(label, new Rect(0, size - 18, size, 12));
+  return ctx.getImage();
+}
+
 function text(stack, str, size, color, weight = "regular") {
   const t = stack.addText(str);
   t.font = weight === "bold" ? Font.boldSystemFont(size) : weight === "semibold" ? Font.semiboldSystemFont(size) : weight === "medium" ? Font.mediumSystemFont(size) : Font.systemFont(size);
@@ -285,16 +312,14 @@ function lockWidget(d, family, param) {
   if (family === "accessoryCircular") {
     const key = (param || "water").toLowerCase();
     const m = key.startsWith("p") ? d.p : key.startsWith("c") ? d.cal : d.water;
-    const unit = key.startsWith("p") ? "g P" : key.startsWith("c") ? "kcal" : "oz";
+    const label = key.startsWith("p") ? "PROTEIN" : key.startsWith("c") ? "KCAL" : "OZ";
+    const value = m.v >= 1000 ? `${(m.v / 1000).toFixed(1)}k` : fmt(m.v);
     w.addAccessoryWidgetBackground = true;
-    w.backgroundImage = ring(m.goal ? m.v / m.goal : 0, 60, 6, Color.white(), new Color("#ffffff", 0.25));
-    const s = w.addStack();
-    s.layoutVertically();
-    s.centerAlignContent();
-    const v = text(s, m.v >= 1000 ? `${(m.v / 1000).toFixed(1)}k` : fmt(m.v), 15, C.text, "bold");
-    v.centerAlignText();
-    const u = text(s, unit, 9, C.text, "medium");
-    u.centerAlignText();
+    w.setPadding(0, 0, 0, 0);
+    // Ring, number and label drawn as one picture so the fill always shows on the Lock Screen.
+    const img = w.addImage(gauge(m.goal ? m.v / m.goal : 0, value, label, 76));
+    img.imageSize = new Size(76, 76);
+    img.centerAlignImage();
     return w;
   }
   // accessoryRectangular: calories, protein, water — label · bar · value
