@@ -559,6 +559,25 @@ function suggestion(logs, ex, date) {
   return { weight: topW, reps: Math.min(ex.repMax, minR + 1), tone: 'same', text: `${lastStr} @ ${fmtW(topW)} ${lbl} — same weight, beat it by a rep.` };
 }
 
+// Starting sets for an exercise added by name: the plan's recommendation if it's in the program,
+// otherwise the same weight and reps as the last time it was done.
+function prefillSets(s, name, date) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  for (const p of s.programs || []) for (const d of Object.values(p.days || {})) for (const e of d.exercises || []) {
+    if (e.name.trim().toLowerCase() === key) {
+      const sug = suggestion(s.workoutLogs, e, date);
+      return { sets: Array.from({ length: num(e.sets) || 3 }, () => ({ w: sug.weight, r: sug.reps, done: false })), muscle: e.muscle, from: 'plan', text: sug.text };
+    }
+  }
+  const dates = Object.keys(s.workoutLogs).filter((d) => d < date).sort().reverse();
+  for (const d of dates) {
+    const x = (s.workoutLogs[d].exercises || []).find((y) => !y.skipped && String(y.name).trim().toLowerCase() === key && y.sets.some((z) => z.done));
+    if (x) return { sets: x.sets.filter((z) => z.done).map((z) => ({ w: z.w, r: z.r, done: false })), muscle: x.muscle, from: d };
+  }
+  return null;
+}
+
 function draftSession(s, date, dk) {
   const prog = activeProgram(s);
   const day = prog.days[dk];
@@ -1136,7 +1155,14 @@ function WorkoutsView({ state, update, toast, today }) {
               <div className={`${glass} p-4 flex flex-col sm:flex-row gap-2`}>
                 <input className={inputCls} placeholder="Add an extra exercise to this session…" value={extraName} onChange={(e) => { setExtraName(e.target.value); const g = guessMuscle(e.target.value); if (g) setExtraMuscle(g); }} list="exercise-list" />
                 <select className={inputCls + ' sm:!w-40 shrink-0'} aria-label="Target muscle" value={extraMuscle} onChange={(e) => setExtraMuscle(e.target.value)}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
-                <button className={btnGhost} onClick={() => { if (!extraName.trim()) return; mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name: extraName.trim(), muscle: extraMuscle, sets: [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); }); toast(`Added ${extraName.trim()} · ${extraMuscle}`, 'info'); setExtraName(''); setExtraMuscle('Other'); }}><Icon name="plus" className="w-4 h-4" />Add</button>
+                <button className={btnGhost} onClick={() => {
+                  const name = extraName.trim(); if (!name) return;
+                  const pre = prefillSets(state, name, date);
+                  const muscle = extraMuscle === 'Other' && pre?.muscle ? pre.muscle : extraMuscle;
+                  mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name, muscle, sets: pre ? pre.sets : [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); });
+                  toast(pre ? (pre.from === 'plan' ? `Added ${name} · filled from your plan` : `Added ${name} · same as ${fmtShort(pre.from)}: ${pre.sets.map((z) => `${num(z.w) || 'BW'}×${z.r}`).join(', ')}`) : `Added ${name} · first time, enter your weight`, 'info');
+                  setExtraName(''); setExtraMuscle('Other');
+                }}><Icon name="plus" className="w-4 h-4" />Add</button>
                 {logged && <ConfirmButton className={btnGhost} onConfirm={() => update((s) => { delete s.workoutLogs[date]; })} confirmText="Tap to reset">Reset to plan</ConfirmButton>}
               </div>
             </>
@@ -1326,7 +1352,7 @@ function ProgramBar({ state, update, toast, edit }) {
 
 function DayEditor({ prog, dk, update }) {
   const day = prog.days[dk];
-  const setDay = (fn) => update((s) => { const p = s.programs.find((x) => x.id === prog.id); fn(p.days[dk], p); });
+  const setDay = (fn) => update((s) => { const p = s.programs.find((x) => x.id === prog.id); fn(p.days[dk], p, s); });
   const setEx = (i, field, v) => setDay((d) => { d.exercises[i][field] = v; });
   const move = (i, dir) => setDay((d) => { const j = i + dir; if (j < 0 || j >= d.exercises.length) return; [d.exercises[i], d.exercises[j]] = [d.exercises[j], d.exercises[i]]; });
   const n = (v) => (v === '' ? '' : Number(v));
@@ -1353,7 +1379,7 @@ function DayEditor({ prog, dk, update }) {
             <div key={e.id} className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <div className="flex gap-2 items-center">
                 <span className="text-xs text-zinc-500 font-semibold tabular-nums w-5">{pad(i + 1)}</span>
-                <input className={inputCls + ' font-semibold'} value={e.name} list="exercise-list" onChange={(ev) => { const v = ev.target.value, g = guessMuscle(v); setDay((d) => { const x = d.exercises[i]; const auto = x.name === 'New exercise' || x.muscle === guessMuscle(x.name) || x.muscleAuto; x.name = v; if (g && auto) { x.muscle = g; x.muscleAuto = true; } }); }} aria-label="Exercise name" />
+                <input className={inputCls + ' font-semibold'} value={e.name} list="exercise-list" onChange={(ev) => { const v = ev.target.value, g = guessMuscle(v); setDay((d, _p, st) => { const x = d.exercises[i]; const auto = x.name === 'New exercise' || x.muscle === guessMuscle(x.name) || x.muscleAuto; x.name = v; if (g && auto) { x.muscle = g; x.muscleAuto = true; } if (!num(x.weight)) { const last = lastPerformance(st.workoutLogs, { id: x.id, name: v }, '9999-12-31'); if (last) { const top = Math.max(...last.sets.filter((z) => z.done).map((z) => num(z.w))); if (top > 0) x.weight = top; } } }); }} aria-label="Exercise name" />
                 <button className={btnIcon} aria-label="Move up" onClick={() => move(i, -1)}><Icon name="up" className="w-4 h-4" /></button>
                 <button className={btnIcon} aria-label="Move down" onClick={() => move(i, 1)}><Icon name="down" className="w-4 h-4" /></button>
                 <ConfirmButton className={btnIcon} confirmText="✕?" onConfirm={() => setDay((d) => { d.exercises.splice(i, 1); })}><Icon name="trash" className="w-4 h-4" /></ConfirmButton>
