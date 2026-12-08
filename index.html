@@ -2016,6 +2016,8 @@ function ProgressView({ state, update, toast, today, targets, replaceState }) {
         <Heatmap state={state} today={today} />
       </div>
 
+      <StrengthProgress state={state} today={today} />
+
       <SleepStepsChart state={state} today={today} />
 
       <div className="grid lg:grid-cols-3 gap-5 items-start">
@@ -2252,6 +2254,147 @@ function Heatmap({ state, today }) {
         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-violet-400" />Lifting</span>
         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-purple-400" />Included a run</span>
         <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-white/10" />Rest / missed</span>
+      </div>
+    </Card>
+  );
+}
+
+/* ---------- Strength progress ---------- */
+const STRENGTH_GROUPS = [
+  ['Legs', ['Quads', 'Hamstrings', 'Glutes', 'Calves', 'Adductors']],
+  ['Chest', ['Chest']],
+  ['Back', ['Back', 'Traps']],
+  ['Shoulders', ['Shoulders']],
+  ['Arms', ['Biceps', 'Triceps']],
+];
+const groupOf = (muscle) => (STRENGTH_GROUPS.find(([, ms]) => ms.includes(muscle)) || [null])[0];
+
+// Best estimated 1RM per lift per training day (weighted, completed sets only).
+function liftHistory(logs) {
+  const by = {};
+  Object.keys(logs).sort().forEach((d) => (logs[d].exercises || []).forEach((ex) => {
+    if (ex.skipped) return;
+    let best = null;
+    ex.sets.forEach((st) => { if (!st.done) return; const v = e1rm(num(st.w), num(st.r)); if (v && (!best || v > best.e1)) best = { date: d, e1: v, w: num(st.w), r: num(st.r) }; });
+    if (!best) return;
+    const key = String(ex.name).trim();
+    (by[key] = by[key] || { name: key, muscle: ex.muscle, pts: [] }).pts.push(best);
+    by[key].muscle = ex.muscle || by[key].muscle;
+  }));
+  return by;
+}
+
+// % change in strength for a set of lifts, week by week, relative to where each lift stood at the start of the range.
+function strengthTrend(lifts, from, today) {
+  const ws0 = weekStart(from), weeks = [];
+  for (let w = ws0; w <= today; w = addDays(w, 7)) weeks.push(w);
+  const valueAt = (l, date) => { let v = null; for (const p of l.pts) { if (p.date <= date) v = p.e1; else break; } return v; };
+  const usable = lifts.map((l) => {
+    const before = l.pts.filter((p) => p.date < from);
+    const base = before.length ? before[before.length - 1].e1 : (l.pts.find((p) => p.date >= from) || {}).e1;
+    return base ? { ...l, base } : null;
+  }).filter(Boolean);
+  const series = weeks.map((w) => {
+    const end = addDays(w, 6) > today ? today : addDays(w, 6);
+    const rel = usable.map((l) => { const v = valueAt(l, end); return v ? v / l.base - 1 : null; }).filter((x) => x != null);
+    return { label: fmtShort(w), tipLabel: `Week of ${fmtShort(w)}`, v: rel.length ? +(100 * rel.reduce((a, b) => a + b, 0) / rel.length).toFixed(1) : null, n: rel.length };
+  });
+  const last = [...series].reverse().find((x) => x.v != null);
+  return { series, change: last ? last.v : null, lifts: usable };
+}
+
+function Sparkline({ data, dataKey = 'v' }) {
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <LineChart data={data} margin={{ top: 4, right: 2, left: 2, bottom: 2 }}>
+        <YAxis hide domain={['dataMin - 1', 'dataMax + 1']} />
+        <Line type="monotone" dataKey={dataKey} stroke="#a78bfa" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function StrengthProgress({ state, today }) {
+  const [range, setRange] = useState(84);
+  const [group, setGroup] = useState('Legs');
+  const [lift, setLift] = useState(null);
+  const hist = useMemo(() => liftHistory(state.workoutLogs), [state.workoutLogs]);
+  const firstLog = Object.keys(state.workoutLogs).sort()[0] || today;
+  const from = range ? addDays(today, -range) : firstLog;
+  const groups = STRENGTH_GROUPS.map(([g]) => {
+    const lifts = Object.values(hist).filter((l) => groupOf(l.muscle) === g);
+    return { g, ...strengthTrend(lifts, from, today) };
+  });
+  const sel = groups.find((x) => x.g === group) || groups[0];
+  const liftRows = sel.lifts.map((l) => {
+    const inRange = l.pts.filter((p) => p.date >= from);
+    const cur = (inRange.length ? inRange : l.pts)[(inRange.length ? inRange : l.pts).length - 1];
+    const best = l.pts.reduce((a, b) => (b.e1 > a.e1 ? b : a), l.pts[0]);
+    return { ...l, cur: cur.e1, pct: (cur.e1 / l.base - 1) * 100, best, last: l.pts[l.pts.length - 1].date };
+  }).sort((a, b) => b.pct - a.pct);
+  const liftSel = lift && hist[lift];
+  const liftData = liftSel ? liftSel.pts.filter((p) => p.date >= from || !range).map((p) => ({ label: fmtShort(p.date), tipLabel: fmtLong(p.date), v: Math.round(p.e1), tipExtra: `Best set ${p.w} × ${p.r}` })) : [];
+  const tone = (v) => (v == null ? 'text-zinc-400' : v > 0.5 ? 'text-violet-300' : v < -0.5 ? 'text-amber-300' : 'text-zinc-300');
+  const pctTxt = (v) => (v == null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
+
+  return (
+    <Card title="Strength progress" subtitle="Estimated 1-rep max, compared with where each lift started in this window" icon="chart"
+      action={<Segmented value={range} onChange={(v) => setRange(v)} options={[{ value: 28, label: '4w' }, { value: 84, label: '12w' }, { value: 0, label: 'All' }]} />}>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {groups.map((x) => (
+          <button key={x.g} type="button" onClick={() => { setGroup(x.g); setLift(null); }}
+            className={`text-left rounded-xl border p-3 transition ${x.g === sel.g ? 'border-violet-300/50 bg-violet-400/[0.08]' : 'border-white/10 bg-white/[0.03] hover:bg-white/[0.06]'}`}>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-semibold text-white">{x.g}</span>
+              <span className={`text-sm font-bold tabular-nums ${tone(x.change)}`}>{pctTxt(x.change)}</span>
+            </div>
+            <div className="h-9 mt-1">{x.series.filter((p) => p.v != null).length > 1 ? <Sparkline data={x.series} /> : <div className="h-full grid place-items-center text-[10px] text-zinc-500">{x.lifts.length ? 'Needs another session' : 'No weighted lifts yet'}</div>}</div>
+            <div className="text-[10px] text-zinc-400 mt-1">{x.lifts.length} lift{x.lifts.length === 1 ? '' : 's'} tracked</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-5 grid lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-5">
+        <div>
+          <div className="flex items-baseline justify-between gap-2 mb-2">
+            <div className="text-sm font-semibold text-white truncate">{liftSel ? liftSel.name : `${sel.g} — average change`}</div>
+            {liftSel ? <button className="text-xs text-zinc-400 hover:text-white shrink-0" onClick={() => setLift(null)}>Back to {sel.g}</button> : <span className={`text-sm font-bold tabular-nums ${tone(sel.change)}`}>{pctTxt(sel.change)}</span>}
+          </div>
+          <div className="h-56">
+            {(liftSel ? liftData.length : sel.series.filter((p) => p.v != null).length) > 1 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={liftSel ? liftData : sel.series} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <XAxis dataKey="label" tick={axisTick} axisLine={false} tickLine={false} minTickGap={24} />
+                  <YAxis tick={axisTick} axisLine={false} tickLine={false} width={44} domain={liftSel ? ['dataMin - 5', 'dataMax + 5'] : ['auto', 'auto']} tickFormatter={(v) => (liftSel ? Math.round(v) : `${Math.round(v)}%`)} />
+                  {!liftSel && <ReferenceLine y={0} stroke="rgba(255,255,255,0.25)" strokeDasharray="4 4" />}
+                  <Tooltip cursor={{ stroke: 'rgba(255,255,255,0.25)' }} content={<ChartTip unit={liftSel ? ' lb' : '%'} names={{ v: liftSel ? 'Est. 1RM' : 'Avg change' }} colors={{ v: '#a78bfa' }} />} />
+                  <Line type="monotone" dataKey="v" stroke="#a78bfa" strokeWidth={2} connectNulls dot={{ r: 3.5, fill: '#a78bfa', stroke: '#18181b', strokeWidth: 2 }} activeDot={{ r: 5 }} style={{ filter: 'drop-shadow(0 0 6px rgba(167,139,250,.55))' }} />
+                </LineChart>
+              </ResponsiveContainer>
+            ) : <div className="h-full grid place-items-center text-sm text-zinc-400 text-center px-6">Log this {liftSel ? 'lift' : 'group'} at least twice in this window to see a trend.</div>}
+          </div>
+          <p className="text-[11px] text-zinc-400 mt-1">{liftSel ? 'Best estimated 1-rep max each session you did it.' : 'Average % change across the group’s weighted lifts. 0% = where they started this window.'}</p>
+        </div>
+
+        <div>
+          <div className="text-xs font-semibold text-zinc-300 mb-2">{sel.g} lifts · tap one to chart it</div>
+          {liftRows.length ? (
+            <ul className="divide-y divide-white/5 rounded-xl border border-white/10 bg-white/[0.03]">
+              {liftRows.map((l) => (
+                <li key={l.name}>
+                  <button type="button" onClick={() => setLift(l.name)} className={`w-full text-left px-3 py-2 flex items-center gap-3 ${lift === l.name ? 'bg-violet-400/[0.08]' : 'hover:bg-white/[0.04]'}`}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm text-white truncate">{l.name}</span>
+                      <span className="block text-[11px] text-zinc-400 tabular-nums truncate">{Math.round(l.base)} → {Math.round(l.cur)} lb est. 1RM · best {l.best.w}×{l.best.r}</span>
+                    </span>
+                    <span className={`text-sm font-semibold tabular-nums shrink-0 ${tone(l.pct)}`}>{pctTxt(l.pct)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-zinc-400">No weighted {sel.g.toLowerCase()} lifts logged yet.</p>}
+        </div>
       </div>
     </Card>
   );
