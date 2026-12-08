@@ -568,6 +568,22 @@ const walkSteps = (walk, profile) => (walk && num(walk.distance) > 0 ? Math.roun
 const extraSteps = (s, d) => { const w = s.workoutLogs[d]?.walk; return w && w.done && w.offPhone ? walkSteps(w, s.profile) : 0; };
 const totalSteps = (s, d) => { const base = (s.steps || {})[d], x = extraSteps(s, d); return base == null && !x ? null : num(base) + x; };
 const activeProgram = (s) => s.programs.find((p) => p.id === s.activeProgramId) || s.programs[0];
+// A date can be switched to any day of the plan, or to a rest day (stored as dayKey 'Rest' on that date's log).
+const REST_KEY = 'Rest';
+const PLAN_ORDER = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const REST_DAY = { title: 'Rest day', focus: 'Moved', type: 'rest', exercises: [], walkTarget: '20–30 min easy walk',
+  note: 'Switched to a rest day. An easy walk, some mobility, and hit your protein and water anyway.' };
+const planDay = (prog, dk) => (dk === REST_KEY ? REST_DAY : (prog && prog.days[dk]) || REST_DAY);
+const logProgram = (s, log) => (log && s.programs.find((p) => p.id === log.programId)) || activeProgram(s);
+const dayKeyFor = (s, d) => s.workoutLogs[d]?.dayKey || dayKeyOf(d);
+// Plan week runs Saturday → Friday.
+const planWeekStart = (d) => addDays(d, -((fromKey(d).getDay() + 1) % 7));
+// Plan days already trained this week (counted wherever they were moved to).
+function doneDayKeys(s, date) {
+  const start = planWeekStart(date), out = {};
+  for (let i = 0; i < 7; i++) { const d = addDays(start, i), log = s.workoutLogs[d]; if (log && log.dayKey !== REST_KEY && isWorkoutDone(log)) out[log.dayKey] = d; }
+  return out;
+}
 const dayTotals = (s, date) => (s.foodLog[date] || []).reduce((a, x) => ({
   cal: a.cal + x.cal * x.servings, p: a.p + x.p * x.servings, c: a.c + x.c * x.servings, f: a.f + x.f * x.servings,
 }), { cal: 0, p: 0, c: 0, f: 0 });
@@ -667,7 +683,7 @@ function prefillSets(s, name, date) {
 
 function draftSession(s, date, dk) {
   const prog = activeProgram(s);
-  const day = prog.days[dk];
+  const day = planDay(prog, dk);
   return {
     dayKey: dk, title: day.title, programId: prog.id, completed: false,
     exercises: day.exercises.map((e) => {
@@ -858,7 +874,7 @@ function Segmented({ options, value, onChange, size = 'sm' }) {
   );
 }
 
-function DateNav({ date, setDate, today }) {
+function DateNav({ date, setDate, today, max }) {
   const isToday = date === today;
   return (
     <div className={`${glass} flex items-center gap-1 p-1 !rounded-2xl`}>
@@ -867,7 +883,7 @@ function DateNav({ date, setDate, today }) {
         <div className="text-sm font-semibold text-white leading-tight">{isToday ? 'Today' : fmtShort(date)}</div>
         <div className="text-[11px] text-zinc-400">{fromKey(date).toLocaleDateString(undefined, { weekday: 'long' })}</div>
       </div>
-      <button type="button" className={btnIcon + ' !border-0 !bg-transparent hover:!bg-white/10 disabled:opacity-30'} aria-label="Next day" disabled={isToday} onClick={() => setDate(addDays(date, 1))}><Icon name="right" className="w-4 h-4" /></button>
+      <button type="button" className={btnIcon + ' !border-0 !bg-transparent hover:!bg-white/10 disabled:opacity-30'} aria-label="Next day" disabled={date >= (max || today)} onClick={() => setDate(addDays(date, 1))}><Icon name="right" className="w-4 h-4" /></button>
       {!isToday && <button type="button" className="ml-1 rounded-xl px-2.5 py-1.5 text-xs font-medium text-violet-300 hover:bg-violet-400/10" onClick={() => setDate(today)}>Today</button>}
     </div>
   );
@@ -912,7 +928,7 @@ function TodayView({ state, update, toast, go, targets, today, toggleSupp, addWa
   const prog = activeProgram(state);
   const log = state.workoutLogs[today];
   const dk = log?.dayKey || dayKeyOf(today);
-  const plan = prog.days[dk];
+  const plan = planDay(logProgram(state, log), dk);
   const tot = dayTotals(state, today);
   const water = waterTotal(state, today);
   const goalW = num(state.profile.waterGoal) || 100;
@@ -993,7 +1009,7 @@ function TodayView({ state, update, toast, go, targets, today, toggleSupp, addWa
               {DAY_KEYS.map((k, i) => {
                 const d = addDays(weekStart(today), i);
                 const done = isWorkoutDone(state.workoutLogs[d]);
-                const type = prog.days[k].type;
+                const type = planDay(logProgram(state, state.workoutLogs[d]), dayKeyFor(state, d)).type;
                 return (
                   <div key={k} className="text-center">
                     <div className={`h-9 rounded-lg border grid place-items-center ${done ? (type === 'cardio' ? 'bg-purple-400/25 border-purple-300/50 shadow-[0_0_12px_rgba(192,132,252,.35)]' : 'bg-violet-400/25 border-violet-300/50 shadow-[0_0_12px_rgba(167,139,250,.35)]') : d === today ? 'border-white/40 bg-white/5' : 'border-white/10 bg-white/[0.03]'}`}>
@@ -1107,18 +1123,39 @@ function QuickWeight({ state, update, toast, today }) {
 function WorkoutsView({ state, update, toast, today }) {
   const [date, setDate] = useState(today);
   const [edit, setEdit] = useState(false);
-  const [dayOverride, setDayOverride] = useState(null);
+  const [editDk, setEditDk] = useState(null);
   const [extraName, setExtraName] = useState('');
   const [extraMuscle, setExtraMuscle] = useState('Other');
-  useEffect(() => setDayOverride(null), [date]);
 
   const prog = activeProgram(state);
   const existing = state.workoutLogs[date];
-  const dk = dayOverride || existing?.dayKey || dayKeyOf(date);
-  const plan = prog.days[dk];
-  const session = existing && existing.dayKey === dk ? existing : draftSession(state, date, dk);
-  const logged = !!(existing && existing.dayKey === dk);
+  const dk = existing?.dayKey || dayKeyOf(date);
+  const plan = planDay(logProgram(state, existing), dk);
+  const session = existing || draftSession(state, date, dk);
+  const logged = !!existing;
   const ws = weekStart(date);
+  const sched = dayKeyOf(date);
+  const isRest = plan.type === 'rest';
+  const locked = !!existing && (existing.exercises || []).some((e) => e.sets.some((x) => x.done));
+  const doneKeys = doneDayKeys(state, date);
+  const trainable = PLAN_ORDER.filter((k) => prog.days[k] && prog.days[k].type !== 'rest');
+  const remaining = trainable.filter((k) => !doneKeys[k] || doneKeys[k] === date);
+  const editKey = editDk || (sched in prog.days ? sched : 'Sat');
+
+  // Switch what this date is: a plan day ('Sat', 'Sun', …) or REST_KEY. A logged walk carries over.
+  const chooseDay = (k) => {
+    if (locked) return;
+    update((s) => {
+      const old = s.workoutLogs[date];
+      const target = k === REST_KEY && planDay(activeProgram(s), sched).type === 'rest' ? sched : k;
+      if (target === sched && !(old && old.walk && old.walk.done)) { delete s.workoutLogs[date]; return; }
+      const log = draftSession(s, date, target);
+      if (old && old.walk && (old.walk.done || num(old.walk.distance) > 0)) log.walk = old.walk;
+      s.workoutLogs[date] = log;
+    });
+    const name = k === REST_KEY ? 'a rest day' : `${k} · ${planDay(prog, k).title}`;
+    toast(`${date === today ? 'Today' : fmtShort(date)} is now ${name}`, 'info');
+  };
 
   const mutate = (fn) => update((s) => {
     let log = s.workoutLogs[date];
@@ -1155,8 +1192,8 @@ function WorkoutsView({ state, update, toast, today }) {
           <p className="text-sm text-zinc-300 mt-1">Log sets as you go — weights pre-fill from your last session with the next progression.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {!edit && <DateNav date={date} setDate={setDate} today={today} />}
-          <button className={edit ? btnPrimary : btnGhost} onClick={() => setEdit(!edit)}><Icon name={edit ? 'check' : 'edit'} className="w-4 h-4" />{edit ? 'Done editing' : 'Edit program'}</button>
+          {!edit && <DateNav date={date} setDate={setDate} today={today} max={addDays(today, 6)} />}
+          <button className={edit ? btnPrimary : btnGhost} onClick={() => { setEdit(!edit); setEditDk(null); }}><Icon name={edit ? 'check' : 'edit'} className="w-4 h-4" />{edit ? 'Done editing' : 'Edit program'}</button>
         </div>
       </div>
 
@@ -1166,32 +1203,67 @@ function WorkoutsView({ state, update, toast, today }) {
       <div className="flex gap-2 overflow-x-auto scrollbar-none -mx-1 px-1 pb-1">
         {DAY_KEYS.map((k, i) => {
           const d = addDays(ws, i);
-          const day = prog.days[k];
-          const sel = k === dk;
-          const done = isWorkoutDone(state.workoutLogs[d]);
+          const log = state.workoutLogs[d];
+          const lk = edit ? k : log?.dayKey || k;
+          const day = edit ? prog.days[k] : planDay(logProgram(state, log), lk);
+          const moved = !edit && lk !== k && !(lk === REST_KEY && prog.days[k]?.type === 'rest');
+          const sel = edit ? k === editKey : d === date;
+          const done = isWorkoutDone(log);
+          const future = d > addDays(today, 6);
           return (
-            <button key={k} onClick={() => setDayOverride(k)}
-              className={`shrink-0 w-[7.5rem] text-left rounded-2xl border px-3 py-2.5 backdrop-blur-xl transition ${sel ? 'bg-white/10 border-violet-300/50 shadow-[0_0_20px_-6px_rgba(167,139,250,.6)]' : 'bg-zinc-900/40 border-white/10 hover:border-white/25'}`}>
+            <button key={k} disabled={!edit && future} onClick={() => (edit ? setEditDk(k) : setDate(d))}
+              className={`shrink-0 w-[7.5rem] text-left rounded-2xl border px-3 py-2.5 backdrop-blur-xl transition disabled:opacity-40 ${sel ? 'bg-white/10 border-violet-300/50 shadow-[0_0_20px_-6px_rgba(167,139,250,.6)]' : 'bg-zinc-900/40 border-white/10 hover:border-white/25'}`}>
               <div className="flex items-center justify-between">
                 <span className={`text-[11px] font-semibold uppercase tracking-wider ${k === dayKeyOf(today) ? 'text-violet-300' : 'text-zinc-400'}`}>{k}</span>
                 {done && !edit && <span className="w-4 h-4 rounded-full bg-violet-400/90 grid place-items-center"><Icon name="check" className="w-2.5 h-2.5 text-zinc-950" strokeWidth={3} /></span>}
               </div>
               <div className="text-sm font-semibold text-white truncate mt-0.5">{day.title}</div>
-              <div className="text-[11px] text-zinc-400 truncate">{day.type === 'rest' ? 'Rest' : day.type === 'cardio' ? 'Cardio' : `${day.exercises.length} lifts`}</div>
+              <div className={`text-[11px] truncate ${moved ? 'text-violet-300' : 'text-zinc-400'}`}>{moved ? (lk === REST_KEY ? 'Moved · rest' : `Moved · ${lk} plan`) : day.type === 'rest' ? 'Rest' : day.type === 'cardio' ? 'Cardio' : `${day.exercises.length} lifts`}</div>
             </button>
           );
         })}
       </div>
 
+      {!edit && (
+        <div className={`${glass} p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3`}>
+          <div className="flex items-center gap-2 text-sm text-zinc-300 shrink-0">
+            <Icon name="calendar" className="w-4 h-4 text-violet-300" />
+            <span>{date === today ? 'Today' : fromKey(date).toLocaleDateString(undefined, { weekday: 'long' })}’s plan</span>
+          </div>
+          <select className={inputCls + ' sm:max-w-xs'} aria-label="Plan for this day" disabled={locked}
+            value={isRest ? REST_KEY : dk} onChange={(e) => chooseDay(e.target.value)}>
+            {trainable.map((k) => <option key={k} value={k}>{k} · {prog.days[k].title}{doneKeys[k] && doneKeys[k] !== date ? ' ✓ done' : ''}{k === sched ? ' (scheduled)' : ''}</option>)}
+            {!trainable.includes(dk) && !isRest && <option value={dk}>{dk} · {plan.title}</option>}
+            <option value={REST_KEY}>Rest day{planDay(prog, sched).type === 'rest' ? ' (scheduled)' : ''}</option>
+          </select>
+          {locked
+            ? <span className="text-xs text-zinc-400">Sets are logged — use Reset to plan below to switch.</span>
+            : !isRest
+              ? <button className={btnGhost + ' !py-1.5 text-xs'} onClick={() => chooseDay(REST_KEY)}><Icon name="moon" className="w-3.5 h-3.5" />Make it a rest day</button>
+              : <span className="text-xs text-zinc-400">Moving days? Pick any workout from the list.</span>}
+        </div>
+      )}
+
       <div className="grid lg:grid-cols-3 gap-5 items-start">
         <div className="lg:col-span-2 space-y-4">
           {edit ? (
-            <DayEditor prog={prog} dk={dk} update={update} />
+            <DayEditor prog={prog} dk={editKey} update={update} />
           ) : plan.type === 'rest' ? (
             <>
-              <Card title={`${DAY_NAMES[dk]} · Rest day`} icon="moon" accent="text-indigo-300">
+              <Card title={`${DAY_NAMES[sched]} · Rest day`} icon="moon" accent="text-indigo-300">
                 <p className="text-sm text-zinc-300 whitespace-pre-line leading-relaxed">{plan.note || 'Muscle grows between sessions, not during them. An easy walk, some mobility, and hit your protein and water anyway.'}</p>
-                <p className="text-sm text-zinc-400 mt-3">Training today instead? Pick a day above to log it on {fmtShort(date)}.</p>
+                {remaining.length > 0 ? (
+                  <div className="mt-4">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400 mb-2">Train {date === today ? 'today' : `on ${fmtShort(date)}`} instead · not done this week</div>
+                    <div className="flex flex-wrap gap-2">
+                      {remaining.map((k, i) => (
+                        <button key={k} className={i === 0 ? btnPrimary + ' !py-1.5 text-sm' : btnGhost + ' !py-1.5 text-sm'} onClick={() => chooseDay(k)}>
+                          <Icon name="dumbbell" className="w-3.5 h-3.5" />{k} · {prog.days[k].title}{i === 0 && <span className="text-[10px] font-semibold opacity-80 ml-1">UP NEXT</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : <p className="text-sm text-violet-300 mt-3">Every workout this week is done. Enjoy the rest.</p>}
               </Card>
               {session.walk && <WalkBlock walk={session.walk} target={plan.walkTarget} profile={state.profile} onChange={walkChange} onDone={walkDone} />}
             </>
@@ -1507,7 +1579,7 @@ function weekVolume(state, prog, today) {
         if (d >= today) bump(planned, e.muscle || 'Other', e.sets.length - n); // today: unfinished sets still count as planned
       });
     } else if (d >= today) {
-      const day = prog.days[dayKeyOf(d)];
+      const day = planDay(prog, log?.dayKey || dayKeyOf(d));
       if (day && day.type !== 'rest') day.exercises.forEach((e) => bump(planned, e.muscle, num(e.sets)));
     }
   }

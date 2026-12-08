@@ -46,7 +46,7 @@ async function loadData() {
   const prog = programs.find((p) => p.id === s.activeProgramId) || programs[0] || { days: {} };
   const log = row.workout || null;
   const dk = (log && log.dayKey) || DAYS[new Date().getDay()];
-  const plan = prog.days[dk] || {};
+  const plan = dk === "Rest" ? { title: "Rest day", type: "rest" } : prog.days[dk] || {};
 
   const exercises = (log ? log.exercises : plan.exercises) || [];
   let totalSets = 0, doneSets = 0;
