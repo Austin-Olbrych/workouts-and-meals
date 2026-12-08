@@ -211,6 +211,85 @@ function defaultProgram() {
   };
 }
 
+// Dec 7: Upper / Lower split — a second program; the weekend-first rotation stays selectable.
+// Names match what's already in the logs so suggestions pick up from the last session.
+function upperLowerProgram() {
+  const WALK = '10–15 min easy walk after lifting (~1,000–2,000 steps)';
+  const REST_WALK = '20–30 min easy walk';
+  return {
+    id: 'prog-upper-lower',
+    name: 'Upper / Lower · Dec 2026',
+    notes: 'Upper/Lower split: legs, chest and back twice a week, Thursday is the arm day. Leg days stay around 60 min with the heavy work first; upper days run 75–85 min. Shoulder-sensitive moves (flies, laterals, overhead extension) sit later in each session so they can be skipped without losing the main lifts.',
+    days: {
+      Sat: { title: 'Lower A · Quads', focus: 'Day 1', type: 'strength', walkTarget: WALK,
+        note: 'Heavy work first. About 65 min — if you\'re fading, the calf raises are the ones to cut.',
+        exercises: [
+        ex('ul-hack', 'Hack Squat', 'Quads', 4, 8, 10, 265, 5, 'Plate-loaded: base 105 + 80/side (45+25+10).', { baseline: { w: 265, r: [10, 10, 10, 10] } }),
+        ex('ul-smith', 'Smith Machine Back Squat', 'Quads', 3, 8, 10, 185, 5, 'Smith bar 25 lb + 45+30/side.', { baseline: { w: 185, r: [10, 10, 10] } }),
+        ex('ul-legpress', 'Leg Press', 'Quads', 3, 10, 12, 568, 5, 'Base 118 + five 45s/side. Same depth every rep.', { baseline: { w: 568, r: [11, 11, 11] } }),
+        ex('ul-legext', 'Leg Extension', 'Quads', 3, 10, 12, 155, 10, 'Selectorized stack. Build toward 12s before increasing.', { baseline: { w: 155, r: [8, 10, 10] } }),
+        ex('ul-sat-curl', 'Seated Leg Curl', 'Hamstrings', 3, 10, 12, 115, 10, 'Replaces lying leg curl (no machine).', { baseline: { w: 115, r: [10, 10, 10] } }),
+        ex('ul-abd', 'Hip Abduction', 'Glutes', 3, 15, 20, 175, 10, 'Build toward 20s, then go up.', { baseline: { w: 175, r: [12, 12, 12] } }),
+        ex('ul-calf', 'Standing Calf Raise', 'Calves', 4, 12, 15, 297, 5, 'Total load: 67 base + plates. Full stretch at the bottom.', { baseline: { w: 297, r: [16, 16, 16] } }),
+      ] },
+      Sun: { title: 'Upper A · Chest', focus: 'Day 2', type: 'strength', walkTarget: WALK,
+        note: 'Chest day: two presses and two flies, plus a row and a pulldown. Rest 2–3 min on the presses. About 80 min.',
+        exercises: [
+        ex('ul-incbb', 'Incline Bench Press', 'Chest', 4, 6, 10, 165, 5, 'Barbell. Hold 165 and build the later sets toward 8–10.', { baseline: { w: 165, r: [10, 7, 7] } }),
+        ex('ul-flatdb', 'Flat Dumbbell Press', 'Chest', 3, 8, 10, 70, 5, 'Per hand. (Swap: Smith bench, 25 bar + 45+25/side.)'),
+        ex('ul-csbbrow', 'Chest Supported Barbell Rows', 'Back', 3, 8, 12, 115, 5, 'Build toward 12s.', { baseline: { w: 115, r: [10, 10, 10] } }),
+        ex('ul-cgpull', 'Close-Grip Cable Lat Pulldown', 'Back', 3, 10, 12, 95, 5, 'Build toward 12s.', { baseline: { w: 95, r: [10, 10, 10] } }),
+        ex('ul-highfly', 'Cable Pec Fly (High Pulley)', 'Chest', 3, 10, 15, 20, 5, 'Per side. Squeeze at the bottom.', { baseline: { w: 20, r: [10, 8, 10] } }),
+        ex('ul-lowfly', 'Cable Fly (low to high)', 'Chest', 3, 12, 15, 0, 5, 'Per side. Upper-chest finisher — skip it if the shoulder complains. Enter your weight on the first set.'),
+        ex('ul-sun-lat', 'Cable Lateral Raise (low pulley)', 'Shoulders', 3, 12, 15, 15, 5, 'Single arm, cable set low.', { baseline: { w: 15, r: [11, 10, 12] } }),
+      ] },
+      Mon: { title: 'Rest / Recovery', focus: 'Day 3', type: 'rest', exercises: [], walkTarget: REST_WALK,
+        note: 'Easy walk 20–30 min if comfortable.\nGentle mobility: 90/90 hip switches 2×8/side · half-kneeling hip-flexor stretch 45–60 s/side · adductor rock-backs 10/side · World’s Greatest Stretch 5/side · deep-squat hold 30–45 s.\nEat to target and prioritize sleep.' },
+      Tue: { title: 'Lower B · Hams + Glutes', focus: 'Day 4', type: 'strength', walkTarget: WALK,
+        cardioTarget: 'Run club (optional) — outside, easy pace. Skip it when it’s too cold.', cardioOptional: true,
+        note: 'Kept short (~55 min) so you finish fresh. Quad circuit (A): goblet → split → lateral squat back-to-back, 60–90 s rest between rounds, 3 rounds.',
+        exercises: [
+        ex('ul-rdl', 'Romanian Deadlift', 'Hamstrings', 4, 6, 10, 205, 5, '45 bar + plates. Braced back, bar close, 1–2 reps in reserve.', { baseline: { w: 205, r: [6, 6, 6, 6] } }),
+        ex('ul-hipthrust', 'Barbell Hip Thrust', 'Glutes', 3, 8, 12, 185, 5, '45 bar + 45+25/side.', { baseline: { w: 185, r: [10, 10, 10] } }),
+        ex('ul-tue-curl', 'Seated Leg Curl', 'Hamstrings', 3, 10, 12, 115, 10, 'Selectorized stack.', { baseline: { w: 115, r: [10, 10, 10] } }),
+        ex('ul-goblet', 'Goblet Squat', 'Quads', 3, 10, 12, 45, 5, 'Circuit A.', { circuit: 'A', baseline: { w: 45, r: [10, 10, 10] } }),
+        ex('ul-split', 'Split Squat', 'Quads', 3, 8, 10, 90, 5, 'Circuit A · per leg.', { circuit: 'A', baseline: { w: 90, r: [8, 8, 6] } }),
+        ex('ul-latsquat', 'Lateral Squat', 'Adductors', 3, 8, 10, 45, 5, 'Circuit A · per side. One 45-lb dumbbell.', { circuit: 'A', baseline: { w: 45, r: [10, 8, 8] } }),
+      ] },
+      Wed: { title: 'Upper B · Back + Shoulders', focus: 'Day 5', type: 'strength', walkTarget: WALK,
+        note: 'Back and shoulders first, chest second hit, then a short arm superset (A) and the core superset (B). About 80 min.',
+        exercises: [
+        ex('ul-sapull', 'Single-Arm Cable Lat Pulldown', 'Back', 3, 8, 12, 57.5, 2.5, 'Per arm. Build toward 10/10/10.', { baseline: { w: 57.5, r: [8, 9, 9] } }),
+        ex('ul-incdb', 'Incline Dumbbell Press', 'Chest', 3, 8, 10, 60, 5, 'Per hand. Own 60s for 10s before the 65s.', { baseline: { w: 60, r: [10, 7, 6] } }),
+        ex('ul-mpress', 'Machine Shoulder Press', 'Shoulders', 3, 8, 12, 80, 10, 'Pick one working weight for all 3 sets.', { baseline: { w: 80, r: [10, 10, 10] } }),
+        ex('ul-straightarm', 'Straight-Arm Cable Pulldown', 'Back', 3, 12, 15, 50, 5, 'Arms stay straight so the lats do the work.', { baseline: { w: 50, r: [10, 10, 10] } }),
+        ex('ul-pecdeck', 'Pec Deck', 'Chest', 3, 12, 15, 20, 10, 'Second chest hit of the week.', { baseline: { w: 20, r: [12, 10, 12] } }),
+        ex('ul-dblat', 'Dumbbell Lateral Raises', 'Shoulders', 3, 12, 15, 25, 5, 'If 30s won’t reach 12 clean reps, drop to 25s.'),
+        ex('ul-wed-hammer', 'Hammer Curl', 'Biceps', 3, 10, 12, 35, 5, 'Superset A with single-arm extensions. Per hand.', { circuit: 'A', baseline: { w: 35, r: [12, 12, 12] } }),
+        ex('ul-satri', 'Single Arm Tricep Extensions', 'Triceps', 3, 10, 12, 25, 5, 'Superset A.', { circuit: 'A', baseline: { w: 25, r: [10, 10, 10] } }),
+        ex('ul-sled', 'Sled Crunch', 'Core', 3, 12, 15, 0, 5, 'Superset B.', { circuit: 'B' }),
+        ex('ul-twist', 'Twisting Crunch', 'Core', 3, 12, 15, 0, 5, 'Superset B · reps per side.', { circuit: 'B' }),
+      ] },
+      Thu: { title: 'Arms + Delts', focus: 'Day 6 · arm day', type: 'strength', walkTarget: WALK,
+        note: 'Main arm day — three curl/triceps supersets, then delts. Rest 60–90 s after each pair. The glute finisher (D) is optional. About 60–70 min.',
+        exercises: [
+        ex('ul-ezcurl', 'Close-Grip EZ-Bar Cable Curl', 'Biceps', 4, 10, 15, 60, 5, 'Superset A. Build toward 12s at 60.', { circuit: 'A', baseline: { w: 60, r: [10, 7, 9, 8] } }),
+        ex('ul-rope', 'Rope Triceps Pushdown', 'Triceps', 4, 10, 12, 60, 5, 'Superset A. Spread the rope at the bottom.', { circuit: 'A', baseline: { w: 60, r: [10, 10, 12] } }),
+        ex('ul-highcurl', 'High Cable Single-Arm Curl', 'Biceps', 3, 10, 15, 25, 5, 'Superset B. Per arm.', { circuit: 'B', baseline: { w: 25, r: [9, 10, 10] } }),
+        ex('ul-ohext', 'Overhead Cable Triceps Extension', 'Triceps', 3, 10, 12, 0, 5, 'Superset B. Rope, facing away — full stretch. Skip if the shoulder complains.', { circuit: 'B' }),
+        ex('ul-thu-hammer', 'Hammer Curl', 'Biceps', 3, 10, 12, 35, 5, 'Superset C. Per hand.', { circuit: 'C', baseline: { w: 35, r: [12, 12, 12] } }),
+        ex('ul-skull', 'EZ-Bar Skull Crusher', 'Triceps', 3, 8, 12, 72.5, 5, 'Superset C. Elbows stay pointed up.', { circuit: 'C', baseline: { w: 72.5, r: [15, 14, 14] } }),
+        ex('ul-thu-lat', 'Cable Lateral Raise (low pulley)', 'Shoulders', 3, 12, 15, 15, 5, 'Single arm, cable set low.', { baseline: { w: 15, r: [11, 10, 12] } }),
+        ex('ul-rdfly', 'Machine Rear-Delt Fly', 'Shoulders', 3, 10, 15, 100, 10, 'Build toward 12–15.', { baseline: { w: 100, r: [10, 10, 10] } }),
+        ex('ul-backext', 'Back Extension (Glutes)', 'Glutes', 3, 10, 15, 0, 5, 'Finisher D (optional). Squeeze glutes at the top.', { circuit: 'D' }),
+        ex('ul-add', 'Hip Adduction', 'Adductors', 2, 15, 20, 175, 10, 'Finisher D (optional).', { circuit: 'D', baseline: { w: 175, r: [15, 12, 12] } }),
+      ] },
+      Fri: { title: 'Rest / Recovery', focus: 'Day 7', type: 'rest', exercises: [], walkTarget: REST_WALK,
+        note: 'Easy walk and gentle hip mobility if comfortable.\nPrioritize food, hydration and sleep — leg day tomorrow.' },
+    },
+  };
+}
+
 // Keep anything Austin already changed in the app (weights, reps, notes…) on exercises that carry over.
 function carryOver(prev, next) {
   const old = {};
@@ -290,18 +369,26 @@ function migrate(s) {
     if (!(s.meals || []).some((m) => m.id === 'm-yogurt-bowl')) s.meals = [...(s.meals || []), structuredClone(DEFAULT_MEALS.find((m) => m.id === 'm-yogurt-bowl'))];
     changed = true;
   }
-  if (num(s.programVersion) >= PROGRAM_VERSION) return changed;
-  const p = defaultProgram();
-  const prev = (s.programs || []).find((x) => x.id === p.id);
-  if (prev && num(s.programVersion) >= 3) carryOver(prev, p);
-  s.programs = [p, ...(s.programs || []).filter((x) => x.id !== p.id && !/^prog-[a-z0-9]{8}$/.test(x.id))];
-  s.activeProgramId = p.id;
-  if (num(s.programVersion) < 3) { // placeholder meals/supplements → Austin's real ones
-    s.meals = DEFAULT_MEALS.map((m) => ({ ...m }));
-    s.supplements = DEFAULT_SUPPS.map((x) => ({ ...x }));
+  if (num(s.programVersion) < PROGRAM_VERSION) {
+    const p = defaultProgram();
+    const prev = (s.programs || []).find((x) => x.id === p.id);
+    if (prev && num(s.programVersion) >= 3) carryOver(prev, p);
+    s.programs = [p, ...(s.programs || []).filter((x) => x.id !== p.id && !/^prog-[a-z0-9]{8}$/.test(x.id))];
+    s.activeProgramId = p.id;
+    if (num(s.programVersion) < 3) { // placeholder meals/supplements → Austin's real ones
+      s.meals = DEFAULT_MEALS.map((m) => ({ ...m }));
+      s.supplements = DEFAULT_SUPPS.map((x) => ({ ...x }));
+    }
+    s.programVersion = PROGRAM_VERSION;
+    changed = true;
   }
-  s.programVersion = PROGRAM_VERSION;
-  return true;
+  if (s.profile && !s.profile.upperLowerV1) { // Dec 7: add the Upper / Lower plan and switch to it (old plan stays in the list)
+    s.profile = { ...s.profile, upperLowerV1: true };
+    if (!(s.programs || []).some((x) => x.id === 'prog-upper-lower')) s.programs = [...(s.programs || []), upperLowerProgram()];
+    s.activeProgramId = 'prog-upper-lower';
+    changed = true;
+  }
+  return changed;
 }
 
 // est: true → macros are estimates until Austin enters the real ones (editing a meal clears it).
@@ -375,12 +462,12 @@ function defaultProfile() {
 }
 
 // Update markers. Only a brand-new setup starts with these; saved settings must earn them by running the update.
-const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true, armsV1: true };
+const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true, armsV1: true, upperLowerV1: true };
 
 function defaultState() {
-  const prog = defaultProgram();
+  const prog = upperLowerProgram();
   return {
-    version: 1, profile: { ...defaultProfile(), ...APPLIED_UPDATES }, programs: [prog], activeProgramId: prog.id,
+    version: 1, profile: { ...defaultProfile(), ...APPLIED_UPDATES }, programs: [prog, defaultProgram()], activeProgramId: prog.id,
     workoutLogs: {}, weights: [], meals: DEFAULT_MEALS.map((m) => ({ ...m })), foodLog: {},
     water: {}, supplements: DEFAULT_SUPPS.map((s) => ({ ...s })), suppLog: {}, sleep: {}, steps: {}, pantry: DEFAULT_PANTRY.map((x) => ({ ...x })),
     targetsV2: true, programVersion: PROGRAM_VERSION,
