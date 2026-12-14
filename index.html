@@ -624,10 +624,55 @@ function calcTargets(profile, lbs) {
   return { bmr: Math.round(bmr), tdee: Math.round(tdee), cal, p, c, f, bmi, custom: false };
 }
 
+// Names match loosely: case, punctuation and plural "s" don't matter ("Hammer Curls" = "hammer curl").
+const exKey = (name) => String(name || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)).join(' ');
+const sameEx = (a, b) => exKey(a) === exKey(b);
+
+// Standard lifts per muscle, for the add-exercise picker (things you can do at your gym).
+const EXERCISE_LIBRARY = {
+  Quads: ['Hack Squat', 'Smith Machine Back Squat', 'Leg Press', 'Leg Extension', 'Goblet Squat', 'Split Squat', 'Bulgarian Split Squat', 'Walking Lunge', 'Front Squat'],
+  Hamstrings: ['Romanian Deadlift', 'Seated Leg Curl', 'Good Mornings', 'Single-Leg RDL', 'Stiff-Leg Deadlift'],
+  Glutes: ['Barbell Hip Thrust', 'Hip Abduction', 'Back Extension (Glutes)', 'Cable Kickback', 'Glute Bridge'],
+  Adductors: ['Hip Adduction', 'Lateral Squat', 'Copenhagen Plank'],
+  Calves: ['Standing Calf Raise', 'Leg Press Calf Raise', 'Smith Machine Calf Raise'],
+  Chest: ['Incline Bench Press', 'Flat Dumbbell Press', 'Incline Dumbbell Press', 'Machine Chest Press', 'Smith Machine Bench Press', 'Pec Deck', 'Cable Pec Fly (High Pulley)', 'Cable Fly (low to high)', 'Weighted Dip'],
+  Back: ['Close-Grip Cable Lat Pulldown', 'Single-Arm Cable Lat Pulldown', 'Wide-Grip Lat Pulldown', 'Chest Supported Barbell Rows', 'Chest-Supported DB Row', 'Seated Cable Row', 'Straight-Arm Cable Pulldown', 'Pull-Up'],
+  Shoulders: ['Machine Shoulder Press', 'Dumbbell Shoulder Press', 'Dumbbell Lateral Raises', 'Cable Lateral Raise (low pulley)', 'Machine Rear-Delt Fly', 'Face Pull', 'Cable Front Raise'],
+  Traps: ['Cable Shrug', 'Dumbbell Shrug'],
+  Biceps: ['Close-Grip EZ-Bar Cable Curl', 'High Cable Single-Arm Curl', 'Hammer Curl', 'Incline Dumbbell Curl', 'Preacher Curl', 'EZ-Bar Curl'],
+  Triceps: ['Rope Triceps Pushdown', 'Straight-Bar Cable Pushdown', 'Overhead Cable Triceps Extension', 'EZ-Bar Skull Crusher', 'Single Arm Tricep Extensions', 'Dip Machine', 'Cable Kickback (Triceps)'],
+  Core: ['Sled Crunch', 'Twisting Crunch', 'Leg Lifts', 'Cable Crunch', 'Hanging Leg Raise', 'Pallof Press', 'Plank'],
+  'Full body': ['Farmer Carry', 'Sled Push'],
+};
+
+// Find a lift in the plan by name (any day). Returns { ex, day } or null.
+function findPlanEx(prog, name) {
+  for (const k of PLAN_ORDER) for (const e of prog.days[k]?.exercises || []) if (sameEx(e.name, name)) return { ex: e, day: k };
+  return null;
+}
+
+// Everything you could add for one muscle: your plan first, then lifts you've logged, then standard ones.
+function exerciseOptions(s, muscle, date) {
+  const prog = activeProgram(s), out = [], seen = new Set();
+  const add = (o) => { const k = exKey(o.name); if (!k || seen.has(k)) return; seen.add(k); out.push(o); };
+  for (const k of PLAN_ORDER) for (const e of prog.days[k]?.exercises || []) if (e.muscle === muscle) add({ name: e.name, src: 'plan', detail: `${k} plan · ${e.sets}×${e.repMin}–${e.repMax}` });
+  const last = {};
+  Object.keys(s.workoutLogs).filter((d) => d < date).sort().forEach((d) => (s.workoutLogs[d].exercises || []).forEach((x) => {
+    if (x.skipped || x.muscle !== muscle) return;
+    const done = x.sets.filter((z) => z.done);
+    if (done.length) last[exKey(x.name)] = { name: x.name, d, top: done.reduce((a, z) => (num(z.w) >= num(a.w) ? z : a), done[0]) };
+  }));
+  Object.values(last).sort((a, b) => (a.d < b.d ? 1 : -1)).forEach((h) => add({ name: h.name, src: 'history', detail: `Last ${fmtShort(h.d)} · ${num(h.top.w) ? num(h.top.w) + '×' + h.top.r : 'BW×' + h.top.r}` }));
+  (EXERCISE_LIBRARY[muscle] || []).forEach((n) => add({ name: n, src: 'new', detail: 'New — enter your weight' }));
+  // plan/history detail wins, but show last weight on plan lifts too
+  out.forEach((o) => { const h = last[exKey(o.name)]; if (o.src === 'plan' && h) o.detail += ` · last ${num(h.top.w) ? num(h.top.w) + '×' + h.top.r : 'BW×' + h.top.r}`; });
+  return out;
+}
+
 function lastPerformance(logs, ex, beforeDate) {
   const dates = Object.keys(logs).filter((d) => d < beforeDate).sort().reverse();
   for (const d of dates) {
-    const x = (logs[d].exercises || []).find((y) => y.exId === ex.id || y.name === ex.name);
+    const x = (logs[d].exercises || []).find((y) => y.exId === ex.id || sameEx(y.name, ex.name));
     if (x && x.sets.some((s) => s.done)) return { date: d, ...x };
   }
   return null;
@@ -637,7 +682,7 @@ function bestBefore(logs, name, beforeDate) {
   for (const d of Object.keys(logs)) {
     if (d >= beforeDate) continue;
     for (const ex of logs[d].exercises || []) {
-      if (ex.name !== name) continue;
+      if (!sameEx(ex.name, name)) continue;
       for (const st of ex.sets) if (st.done) best = Math.max(best, e1rm(num(st.w), num(st.r)));
     }
   }
@@ -665,17 +710,17 @@ function suggestion(logs, ex, date) {
 // Starting sets for an exercise added by name: the plan's recommendation if it's in the program,
 // otherwise the same weight and reps as the last time it was done.
 function prefillSets(s, name, date) {
-  const key = String(name || '').trim().toLowerCase();
+  const key = exKey(name);
   if (!key) return null;
-  for (const p of s.programs || []) for (const d of Object.values(p.days || {})) for (const e of d.exercises || []) {
-    if (e.name.trim().toLowerCase() === key) {
+  for (const p of [activeProgram(s), ...(s.programs || [])]) for (const d of Object.values(p.days || {})) for (const e of d.exercises || []) {
+    if (exKey(e.name) === key) {
       const sug = suggestion(s.workoutLogs, e, date);
       return { sets: Array.from({ length: num(e.sets) || 3 }, () => ({ w: sug.weight, r: sug.reps, done: false })), muscle: e.muscle, from: 'plan', text: sug.text };
     }
   }
   const dates = Object.keys(s.workoutLogs).filter((d) => d < date).sort().reverse();
   for (const d of dates) {
-    const x = (s.workoutLogs[d].exercises || []).find((y) => !y.skipped && String(y.name).trim().toLowerCase() === key && y.sets.some((z) => z.done));
+    const x = (s.workoutLogs[d].exercises || []).find((y) => !y.skipped && exKey(y.name) === key && y.sets.some((z) => z.done));
     if (x) return { sets: x.sets.filter((z) => z.done).map((z) => ({ w: z.w, r: z.r, done: false })), muscle: x.muscle, from: d };
   }
   return null;
@@ -1126,6 +1171,7 @@ function WorkoutsView({ state, update, toast, today }) {
   const [editDk, setEditDk] = useState(null);
   const [extraName, setExtraName] = useState('');
   const [extraMuscle, setExtraMuscle] = useState('Other');
+  const [pickMuscle, setPickMuscle] = useState(null);
 
   const prog = activeProgram(state);
   const existing = state.workoutLogs[date];
@@ -1178,6 +1224,20 @@ function WorkoutsView({ state, update, toast, today }) {
     const s = sessionStats(session);
     toast(`${plan.title} logged · ${s.sets} sets, ${fmtInt(s.volume)} lb moved`, 'good');
   };
+
+  const addExercise = (rawName, muscleHint) => {
+    const typed = String(rawName || '').trim(); if (!typed) return;
+    // Use the plan's / history's exact name when it's the same lift, so weights and reps carry over.
+    const known = findPlanEx(prog, typed);
+    const name = known ? known.ex.name : typed;
+    if (session.exercises.some((e) => sameEx(e.name, name))) { toast(`${name} is already in this session`, 'info'); return; }
+    const pre = prefillSets(state, name, date);
+    const muscle = muscleHint && muscleHint !== 'Other' ? muscleHint : (known?.ex.muscle || pre?.muscle || guessMuscle(name) || 'Other');
+    mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name, muscle, sets: pre ? pre.sets : [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); });
+    toast(pre ? (pre.from === 'plan' ? `Added ${name} · ${pre.text}` : `Added ${name} · same as ${fmtShort(pre.from)}: ${pre.sets.map((z) => `${num(z.w) || 'BW'}×${z.r}`).join(', ')}`) : `Added ${name} · first time, enter your weight`, 'info');
+  };
+  const pickOptions = pickMuscle ? exerciseOptions(state, pickMuscle, date) : [];
+  const knownNames = (() => { const seen = new Set(), out = []; [...PLAN_ORDER.flatMap((k) => (prog.days[k]?.exercises || []).map((e) => e.name)), ...Object.values(state.workoutLogs).flatMap((l) => (l.exercises || []).map((e) => e.name)), ...Object.values(EXERCISE_LIBRARY).flat()].forEach((n) => { const k = exKey(n); if (k && !seen.has(k)) { seen.add(k); out.push(n); } }); return out; })();
 
   const walkChange = (patch) => mutate((log) => { log.walk = { ...(log.walk || { minutes: 15, done: false }), ...patch }; });
   const walkDone = () => { const on = !session.walk?.done; walkChange({ done: on }); if (on) toast(`Walk logged — ${num(session.walk?.minutes) || 15} min${num(session.walk?.distance) > 0 ? ` · ${num(session.walk.distance)} mi` : ''}`, 'good'); };
@@ -1292,11 +1352,13 @@ function WorkoutsView({ state, update, toast, today }) {
 
               {session.exercises.map((ex, i) => {
                 const planEx = plan.exercises.find((p) => p.id === ex.exId);
+                const other = !planEx ? findPlanEx(prog, ex.name) : null;
+                const shown = planEx || (other && { ...other.ex, circuit: undefined, caution: undefined, notes: `From ${other.day} plan${other.ex.notes ? ' · ' + other.ex.notes : ''}` });
                 const ref = planEx || { id: ex.exId, name: ex.name };
                 return (
-                  <ExerciseCard key={ex.exId + i} ex={ex} idx={i} planEx={planEx}
+                  <ExerciseCard key={ex.exId + i} ex={ex} idx={i} planEx={shown}
                     last={lastPerformance(state.workoutLogs, ref, date)}
-                    sug={planEx ? suggestion(state.workoutLogs, planEx, date) : null}
+                    sug={shown ? suggestion(state.workoutLogs, shown, date) : null}
                     best={bestBefore(state.workoutLogs, ex.name, date)}
                     onSet={(j, field, v) => mutate((log) => { log.exercises[i].sets[j][field] = v; })}
                     onToggle={(j) => toggleSet(i, j)}
@@ -1311,18 +1373,45 @@ function WorkoutsView({ state, update, toast, today }) {
 
               {session.walk && <WalkBlock walk={session.walk} target={plan.walkTarget} profile={state.profile} onChange={walkChange} onDone={walkDone} />}
 
-              <div className={`${glass} p-4 flex flex-col sm:flex-row gap-2`}>
-                <input className={inputCls} placeholder="Add an extra exercise to this session…" value={extraName} onChange={(e) => { setExtraName(e.target.value); const g = guessMuscle(e.target.value); if (g) setExtraMuscle(g); }} list="exercise-list" />
-                <select className={inputCls + ' sm:!w-40 shrink-0'} aria-label="Target muscle" value={extraMuscle} onChange={(e) => setExtraMuscle(e.target.value)}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
-                <button className={btnGhost} onClick={() => {
-                  const name = extraName.trim(); if (!name) return;
-                  const pre = prefillSets(state, name, date);
-                  const muscle = extraMuscle === 'Other' && pre?.muscle ? pre.muscle : extraMuscle;
-                  mutate((log) => { log.exercises.push({ exId: 'x-' + uid(), name, muscle, sets: pre ? pre.sets : [0, 1, 2].map(() => ({ w: 0, r: 10, done: false })) }); });
-                  toast(pre ? (pre.from === 'plan' ? `Added ${name} · filled from your plan` : `Added ${name} · same as ${fmtShort(pre.from)}: ${pre.sets.map((z) => `${num(z.w) || 'BW'}×${z.r}`).join(', ')}`) : `Added ${name} · first time, enter your weight`, 'info');
-                  setExtraName(''); setExtraMuscle('Other');
-                }}><Icon name="plus" className="w-4 h-4" />Add</button>
-                {logged && <ConfirmButton className={btnGhost} onConfirm={() => update((s) => { delete s.workoutLogs[date]; })} confirmText="Tap to reset">Reset to plan</ConfirmButton>}
+              <div className={`${glass} p-4 space-y-3`}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-sm font-semibold text-white flex items-center gap-2"><Icon name="plus" className="w-4 h-4 text-violet-300" />Add an exercise</div>
+                  {logged && <ConfirmButton className={btnGhost + ' !py-1.5 text-xs'} onConfirm={() => update((s) => { delete s.workoutLogs[date]; })} confirmText="Tap to reset">Reset to plan</ConfirmButton>}
+                </div>
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mb-1.5">1 · Pick a muscle group</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {MUSCLES.filter((m) => m !== 'Other').map((m) => (
+                      <button key={m} type="button" onClick={() => setPickMuscle(pickMuscle === m ? null : m)}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${pickMuscle === m ? 'bg-violet-400/20 border-violet-300/60 text-violet-100' : 'bg-white/[0.03] border-white/10 text-zinc-300 hover:border-white/25'}`}>{m}</button>
+                    ))}
+                  </div>
+                </div>
+                {pickMuscle && (
+                  <div>
+                    <div className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mb-1.5">2 · Tap to add · {pickMuscle}</div>
+                    <div className="grid sm:grid-cols-2 gap-2">
+                      {pickOptions.map((o) => {
+                        const inSession = session.exercises.some((e) => sameEx(e.name, o.name));
+                        return (
+                          <button key={o.name} type="button" disabled={inSession} onClick={() => addExercise(o.name, pickMuscle)}
+                            className={`text-left rounded-xl border px-3 py-2 transition disabled:opacity-40 ${o.src === 'plan' ? 'border-violet-300/30 bg-violet-400/[0.06] hover:border-violet-300/60' : o.src === 'history' ? 'border-white/15 bg-white/[0.04] hover:border-white/30' : 'border-white/10 bg-transparent hover:border-white/25'}`}>
+                            <div className="text-sm font-medium text-white truncate">{o.name}</div>
+                            <div className={`text-[11px] truncate ${o.src === 'plan' ? 'text-violet-300' : 'text-zinc-400'}`}>{inSession ? 'Already in this session' : o.detail}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <div className="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold mb-1.5">{pickMuscle ? 'Not listed? Type it' : 'Or type one'}</div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input className={inputCls} placeholder="Exercise name…" value={extraName} onChange={(e) => { setExtraName(e.target.value); const g = guessMuscle(e.target.value); if (g) setExtraMuscle(g); }} list="exercise-list" />
+                    <select className={inputCls + ' sm:!w-40 shrink-0'} aria-label="Target muscle" value={pickMuscle && extraMuscle === 'Other' ? pickMuscle : extraMuscle} onChange={(e) => setExtraMuscle(e.target.value)}>{MUSCLES.map((m) => <option key={m}>{m}</option>)}</select>
+                    <button className={btnGhost} onClick={() => { addExercise(extraName, extraMuscle === 'Other' && pickMuscle ? pickMuscle : extraMuscle); setExtraName(''); setExtraMuscle('Other'); }}><Icon name="plus" className="w-4 h-4" />Add</button>
+                  </div>
+                </div>
               </div>
             </>
           )}
@@ -1334,7 +1423,7 @@ function WorkoutsView({ state, update, toast, today }) {
         </div>
       </div>
       <datalist id="exercise-list">
-        {['Back Squat', 'Front Squat', 'Hack Squat', 'Leg Press', 'Romanian Deadlift', 'Conventional Deadlift', 'Barbell Hip Thrust', 'Bulgarian Split Squat', 'Walking Lunge', 'Leg Extension', 'Seated Leg Curl', 'Lying Leg Curl', 'Standing Calf Raise', 'Seated Calf Raise', 'Barbell Bench Press', 'Incline Barbell Bench', 'Incline Dumbbell Press', 'Dumbbell Bench Press', 'Weighted Dip', 'Cable Fly (low to high)', 'Pec Deck', 'Machine Chest Press', 'Push-Up', 'Overhead Press', 'Seated DB Shoulder Press', 'Lateral Raise', 'Rear Delt Fly', 'Face Pull', 'Pull-Up', 'Lat Pulldown', 'Barbell Row', 'Seated Cable Row', 'Chest-Supported DB Row', 'EZ-Bar Curl', 'Hammer Curl', 'Rope Triceps Pushdown', 'Overhead Triceps Extension', 'Hanging Leg Raise', 'Cable Crunch', 'Plank', 'Hammer Curl', 'Incline Dumbbell Curl', 'Preacher Curl', 'EZ-Bar Skull Crusher', 'Cable Kickback', 'Dip Machine', 'Goblet Squat', 'Lateral Squat', 'Cable Lateral Raise', 'Front Raise', 'Cable Shrug', 'Pec Deck', 'Hip Abduction', 'Hip Adduction', 'Leg Lifts', 'Twisting Crunch'].map((n) => <option key={n} value={n} />)}
+        {knownNames.map((n) => <option key={n} value={n} />)}
       </datalist>
     </div>
   );
