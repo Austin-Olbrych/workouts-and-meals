@@ -382,6 +382,11 @@ function migrate(s) {
     s.programVersion = PROGRAM_VERSION;
     changed = true;
   }
+  if (s.profile && !s.profile.chipotleV1) { // Dec 15: saved meal
+    s.profile = { ...s.profile, chipotleV1: true };
+    if (!(s.meals || []).some((m) => m.id === 'm-chipotle-burrito')) s.meals = [...(s.meals || []), { ...DEFAULT_MEALS.find((m) => m.id === 'm-chipotle-burrito') }];
+    changed = true;
+  }
   if (s.profile && !s.profile.upperLowerV1) { // Dec 7: add the Upper / Lower plan and switch to it (old plan stays in the list)
     s.profile = { ...s.profile, upperLowerV1: true };
     if (!(s.programs || []).some((x) => x.id === 'prog-upper-lower')) s.programs = [...(s.programs || []), upperLowerProgram()];
@@ -396,6 +401,7 @@ const DEFAULT_MEALS = [
   { id: 'm-oats', name: 'Overnight oats', tag: 'Breakfast', cal: 480, p: 28, c: 62, f: 13, est: true },
   { id: 'm-eggs', name: 'Eggs, sausage & hash browns', tag: 'Meal 2', cal: 540, p: 29, c: 18, f: 38, est: true },
   { id: 'm-pasta', name: 'Protein pasta', tag: 'Lunch', cal: 620, p: 42, c: 78, f: 14, est: true },
+  { id: 'm-chipotle-burrito', name: 'Chipotle chicken burrito (white rice, black beans, mild salsa, cheese, sour cream)', tag: 'Lunch', cal: 1085, p: 60, c: 119, f: 39 },
   { id: 'm-dateballs', name: 'PB date balls + fruit', tag: 'Pre-workout', cal: 300, p: 6, c: 50, f: 10, est: true },
   { id: 'm-shake', name: 'Protein shake (Raw whey · 1 scoop)', tag: 'Post-workout', cal: 140, p: 25, c: 4, f: 2.5 },
   { id: 'm-dinner', name: 'Protein, rice & veggies', tag: 'Dinner', cal: 750, p: 62, c: 77, f: 21, est: true },
@@ -462,7 +468,7 @@ function defaultProfile() {
 }
 
 // Update markers. Only a brand-new setup starts with these; saved settings must earn them by running the update.
-const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true, armsV1: true, upperLowerV1: true };
+const APPLIED_UPDATES = { goalSetV1: true, labelsV1: true, collagenV2: true, suppsV3: true, yogurtBowlV1: true, fixV2: true, armsV1: true, upperLowerV1: true, chipotleV1: true };
 
 function defaultState() {
   const prog = upperLowerProgram();
