@@ -1178,6 +1178,8 @@ function WorkoutsView({ state, update, toast, today }) {
   const [extraName, setExtraName] = useState('');
   const [extraMuscle, setExtraMuscle] = useState('Other');
   const [pickMuscle, setPickMuscle] = useState(null);
+  const [openDone, setOpenDone] = useState({});
+  useEffect(() => setOpenDone({}), [date]);
 
   const prog = activeProgram(state);
   const existing = state.workoutLogs[date];
@@ -1356,26 +1358,52 @@ function WorkoutsView({ state, update, toast, today }) {
                 <CardioBlock cardio={session.cardio} target={plan.cardioTarget} optional={plan.cardioOptional} onChange={(patch) => mutate((log) => { log.cardio = { ...(log.cardio || {}), ...patch }; })} onDone={() => { const on = !session.cardio.done; mutate((log) => { log.cardio = { ...(log.cardio || {}), done: on }; }); if (on) toast('Run logged — nice work', 'good'); }} />
               )}
 
-              {session.exercises.map((ex, i) => {
-                const planEx = plan.exercises.find((p) => p.id === ex.exId);
-                const other = !planEx ? findPlanEx(prog, ex.name) : null;
-                const shown = planEx || (other && { ...other.ex, circuit: undefined, caution: undefined, notes: `From ${other.day} plan${other.ex.notes ? ' · ' + other.ex.notes : ''}` });
-                const ref = planEx || { id: ex.exId, name: ex.name };
+              {(() => {
+                // Active lifts first, then what's next, then finished ones folded away at the bottom.
+                const circuitOf = (ex) => plan.exercises.find((p) => p.id === ex.exId)?.circuit || null;
+                const items = session.exercises.map((ex, i) => ({ ex, i, key: ex.exId + i,
+                  st: ex.skipped || (ex.sets.length > 0 && ex.sets.every((z) => z.done)) ? 'done' : ex.sets.some((z) => z.done) ? 'active' : 'next' }));
+                const liveCircuits = new Set(items.filter((x) => x.st === 'active').map((x) => circuitOf(x.ex)).filter(Boolean));
+                items.forEach((x) => { if (x.st === 'next' && liveCircuits.has(circuitOf(x.ex))) x.st = 'active'; }); // keep a circuit together
+                const active = items.filter((x) => x.st === 'active'), next = items.filter((x) => x.st === 'next'), done = items.filter((x) => x.st === 'done');
+                const card = ({ ex, i, key }, collapse) => {
+                  const planEx = plan.exercises.find((p) => p.id === ex.exId);
+                  const other = !planEx ? findPlanEx(prog, ex.name) : null;
+                  const shown = planEx || (other && { ...other.ex, circuit: undefined, caution: undefined, notes: `From ${other.day} plan${other.ex.notes ? ' · ' + other.ex.notes : ''}` });
+                  const ref = planEx || { id: ex.exId, name: ex.name };
+                  return (
+                    <ExerciseCard key={key} ex={ex} idx={i} planEx={shown}
+                      last={lastPerformance(state.workoutLogs, ref, date)}
+                      sug={shown ? suggestion(state.workoutLogs, shown, date) : null}
+                      best={bestBefore(state.workoutLogs, ex.name, date)}
+                      onSet={(j, field, v) => mutate((log) => { log.exercises[i].sets[j][field] = v; })}
+                      onToggle={(j) => toggleSet(i, j)}
+                      onFinish={() => { mutate((log) => { log.exercises[i].sets.forEach((z) => { z.done = true; }); }); setOpenDone((o) => ({ ...o, [key]: false })); toast(`${ex.name} done`, 'good'); }}
+                      onCollapse={collapse ? () => setOpenDone((o) => ({ ...o, [key]: false })) : null}
+                      onAddSet={() => mutate((log) => { const sets = log.exercises[i].sets; const lastSet = sets[sets.length - 1] || { w: 0, r: 8 }; sets.push({ w: lastSet.w, r: lastSet.r, done: false }); })}
+                      onRemoveSet={() => mutate((log) => { if (log.exercises[i].sets.length > 1) log.exercises[i].sets.pop(); })}
+                      onRemove={!planEx ? () => mutate((log) => { log.exercises.splice(i, 1); }) : null}
+                      onSkip={() => mutate((log) => { log.exercises[i].skipped = !log.exercises[i].skipped; })}
+                      onMuscle={!planEx ? (m) => mutate((log) => { log.exercises[i].muscle = m; }) : null}
+                    />
+                  );
+                };
+                const label = (text, n) => <div className="flex items-center gap-2 px-1 pt-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400"><span>{text}</span>{n != null && <span className="tabular-nums text-zinc-500">· {n}</span>}<span className="flex-1 h-px bg-white/10" /></div>;
                 return (
-                  <ExerciseCard key={ex.exId + i} ex={ex} idx={i} planEx={shown}
-                    last={lastPerformance(state.workoutLogs, ref, date)}
-                    sug={shown ? suggestion(state.workoutLogs, shown, date) : null}
-                    best={bestBefore(state.workoutLogs, ex.name, date)}
-                    onSet={(j, field, v) => mutate((log) => { log.exercises[i].sets[j][field] = v; })}
-                    onToggle={(j) => toggleSet(i, j)}
-                    onAddSet={() => mutate((log) => { const sets = log.exercises[i].sets; const lastSet = sets[sets.length - 1] || { w: 0, r: 8 }; sets.push({ w: lastSet.w, r: lastSet.r, done: false }); })}
-                    onRemoveSet={() => mutate((log) => { if (log.exercises[i].sets.length > 1) log.exercises[i].sets.pop(); })}
-                    onRemove={!planEx ? () => mutate((log) => { log.exercises.splice(i, 1); }) : null}
-                    onSkip={() => mutate((log) => { log.exercises[i].skipped = !log.exercises[i].skipped; })}
-                    onMuscle={!planEx ? (m) => mutate((log) => { log.exercises[i].muscle = m; }) : null}
-                  />
+                  <>
+                    {active.length > 0 && label('In progress', active.length)}
+                    {active.map((x) => card(x))}
+                    {active.length > 0 && next.length > 0 && label('Up next', next.length)}
+                    {next.map((x) => card(x))}
+                    {done.length > 0 && label('Done', `${done.length} of ${items.length}`)}
+                    <div className="space-y-2">
+                      {done.map((x) => (openDone[x.key] && !x.ex.skipped ? card(x, true)
+                        : <DoneRow key={x.key} ex={x.ex} idx={x.i} best={bestBefore(state.workoutLogs, x.ex.name, date)}
+                            onOpen={() => (x.ex.skipped ? mutate((log) => { log.exercises[x.i].skipped = false; }) : setOpenDone((o) => ({ ...o, [x.key]: true })))} />))}
+                    </div>
+                  </>
                 );
-              })}
+              })()}
 
               {session.walk && <WalkBlock walk={session.walk} target={plan.walkTarget} profile={state.profile} onChange={walkChange} onDone={walkDone} />}
 
@@ -1435,7 +1463,25 @@ function WorkoutsView({ state, update, toast, today }) {
   );
 }
 
-function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAddSet, onRemoveSet, onRemove, onSkip, onMuscle }) {
+// A finished (or skipped) lift, folded to one line. Tap to open it again.
+function DoneRow({ ex, idx, best, onOpen }) {
+  const done = ex.sets.filter((z) => z.done);
+  const pr = !ex.skipped && best > 0 && done.some((z) => e1rm(num(z.w), num(z.r)) > best + 0.01);
+  return (
+    <button onClick={onOpen} className={`${glass} w-full text-left px-4 py-2.5 flex items-center gap-3 hover:bg-white/[0.06] transition ${ex.skipped ? 'opacity-60' : ''}`}>
+      <span className={`grid place-items-center w-6 h-6 rounded-full shrink-0 ${ex.skipped ? 'border border-white/20 text-zinc-500' : 'bg-violet-400 text-zinc-950'}`}><Icon name={ex.skipped ? 'x' : 'check'} className="w-3.5 h-3.5" strokeWidth={2.8} /></span>
+      <span className="text-xs text-zinc-500 tabular-nums font-semibold shrink-0">{pad(idx + 1)}</span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-medium truncate ${ex.skipped ? 'text-zinc-400 line-through' : 'text-zinc-100'}`}>{ex.name}</span>
+        <span className="block text-xs text-zinc-400 tabular-nums truncate">{ex.skipped ? 'Skipped' : done.map((z) => `${num(z.w) || 'BW'}×${z.r}`).join(', ')}</span>
+      </span>
+      {pr && <span className="rounded-full bg-purple-300 text-zinc-950 text-[9px] font-extrabold px-1.5 py-px shrink-0">PR</span>}
+      <span className="text-xs text-zinc-400 shrink-0">{ex.skipped ? 'Undo' : 'Edit'}</span>
+    </button>
+  );
+}
+
+function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAddSet, onRemoveSet, onRemove, onSkip, onMuscle, onFinish, onCollapse }) {
   if (ex.skipped) {
     return (
       <div className={`${glass} px-4 py-3 sm:px-5 flex items-center justify-between gap-3 opacity-60`}>
@@ -1472,7 +1518,9 @@ function ExerciseCard({ ex, idx, planEx, last, sug, best, onSet, onToggle, onAdd
             <div className={`text-sm font-semibold tabular-nums ${allDone ? 'text-violet-300 glow-violet' : 'text-zinc-300'}`}>{doneCount}/{ex.sets.length}</div>
             <div className="text-[11px] text-zinc-400">sets</div>
           </div>
-          {onSkip && <button className={btnGhost + ' !px-2.5 !py-1 text-xs'} onClick={onSkip} title="Skip this exercise today">Skip</button>}
+          {onCollapse && <button className={btnGhost + ' !px-2.5 !py-1 text-xs'} onClick={onCollapse}><Icon name="up" className="w-3.5 h-3.5" />Fold</button>}
+          {!allDone && doneCount > 0 && onFinish && <button className={btnGhost + ' !px-2.5 !py-1 text-xs !border-violet-300/40 !text-violet-200'} onClick={onFinish} title="Mark every set done and fold it away"><Icon name="check" className="w-3.5 h-3.5" />All done</button>}
+          {!onCollapse && doneCount === 0 && onSkip && <button className={btnGhost + ' !px-2.5 !py-1 text-xs'} onClick={onSkip} title="Skip this exercise today">Skip</button>}
           {onRemove && <button className={btnIcon + ' !w-8 !h-8'} aria-label="Remove exercise" onClick={onRemove}><Icon name="x" className="w-4 h-4" /></button>}
         </div>
       </div>
